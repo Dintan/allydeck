@@ -201,7 +201,7 @@ export const App: React.FC = () => {
   const [launchStatusText, setLaunchStatusText] = useState<string>('Preparing…');
   const [playingGame, setPlayingGame] = useState<Game | null>(null);
   const [playStartedAt, setPlayStartedAt] = useState<number>(0);
-  const [showNowPlayingOverlay, setShowNowPlayingOverlay] = useState<boolean>(true);
+  const [showNowPlayingOverlay, setShowNowPlayingOverlay] = useState<boolean>(false);
   const launcherSuspendedRef = useRef(false);
 
   // Subscribe to hardware updates
@@ -420,6 +420,7 @@ export const App: React.FC = () => {
   }, [filteredGames.length, focusedIndex]);
 
   const activeGame = filteredGames[focusedIndex] || null;
+  const isNowPlayingOverlayActive = Boolean(playingGame && !launchingGame && showNowPlayingOverlay);
   const enrichedIdsRef = useRef<Set<string>>(new Set());
 
   // Automatically enrich activeGame metadata (Steam, GOG, Epic, etc.) if developer/publisher/summary are missing
@@ -685,7 +686,7 @@ export const App: React.FC = () => {
     },
     onButtonA: () => {
       if (launchingGame) return;
-      if (showNowPlayingOverlay) {
+      if (isNowPlayingOverlayActive) {
         handleResumeRunningGame();
         return;
       }
@@ -695,7 +696,7 @@ export const App: React.FC = () => {
       }
     },
     onButtonB: () => {
-      if (showNowPlayingOverlay) {
+      if (isNowPlayingOverlayActive) {
         setShowNowPlayingOverlay(false);
         return;
       }
@@ -706,8 +707,16 @@ export const App: React.FC = () => {
       else if (searchQuery) setSearchQuery('');
     },
     onButtonX: () => {
-      if (showNowPlayingOverlay) return;
-      if (!isQuickMenuOpen && !isDetailModalOpen && !isSettingsOpen && !isKeyboardOpen && activeGame) {
+      if (isQuickMenuOpen || isDetailModalOpen || isSettingsOpen || isKeyboardOpen) return;
+      if (isNowPlayingOverlayActive) {
+        if (playingGame) {
+          setSelectedGameForDetails(playingGame);
+          setIsDetailModalOpen(true);
+          setShowNowPlayingOverlay(false);
+        }
+        return;
+      }
+      if (activeGame) {
         setSelectedGameForDetails(activeGame);
         setIsDetailModalOpen(true);
       }
@@ -947,6 +956,11 @@ export const App: React.FC = () => {
           startedAt={playStartedAt || Date.now()}
           onResume={handleResumeRunningGame}
           onMinimizeToLibrary={() => setShowNowPlayingOverlay(false)}
+          onOpenDetails={() => {
+            setSelectedGameForDetails(playingGame);
+            setIsDetailModalOpen(true);
+            setShowNowPlayingOverlay(false);
+          }}
           onEndSession={handleEndPlaySession}
         />
       ) : null}

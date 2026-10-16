@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Game } from '../types';
-import { Clock, Play, Square, Library } from 'lucide-react';
+import { Clock, Play, Square, Library, SlidersHorizontal } from 'lucide-react';
 import { ControllerBadge } from './ControllerBadge';
 import { formatElapsed } from '../services/processWatchdog';
 
@@ -10,6 +10,7 @@ interface NowPlayingOverlayProps {
   onResume: () => void;
   onMinimizeToLibrary: () => void;
   onEndSession: () => void;
+  onOpenDetails?: () => void;
 }
 
 export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
@@ -18,6 +19,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
   onResume,
   onMinimizeToLibrary,
   onEndSession,
+  onOpenDetails,
 }) => {
   const [elapsedMs, setElapsedMs] = useState(() => Math.max(0, Date.now() - startedAt));
 
@@ -36,11 +38,14 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
       } else if (e.key === 'Enter') {
         e.preventDefault();
         onResume();
+      } else if ((e.key === 'x' || e.key === 'X') && onOpenDetails) {
+        e.preventDefault();
+        onOpenDetails();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onMinimizeToLibrary, onResume]);
+  }, [onMinimizeToLibrary, onResume, onOpenDetails]);
 
   const backdrop = game.heroUrl || game.coverUrl;
 
@@ -83,23 +88,36 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
           <button
             type="button"
             onClick={onResume}
-            className="console-btn-primary w-full py-2.5 px-5 text-xs flex items-center justify-center gap-2 rounded-xl cursor-pointer"
+            className="console-btn-primary flex-1 w-full py-2.5 px-3 text-xs flex items-center justify-center gap-2 rounded-xl cursor-pointer"
           >
             <ControllerBadge button="A" size="sm" />
-            <Play className="w-3.5 h-3.5 fill-white" />
-            <span className="font-bold">Resume Game</span>
+            <Play className="w-3.5 h-3.5 fill-white shrink-0" />
+            <span className="font-bold">Resume</span>
           </button>
 
           {/* Browse library while game is running */}
           <button
             type="button"
             onClick={onMinimizeToLibrary}
-            className="console-btn-secondary w-full py-2.5 px-4 text-xs flex items-center justify-center gap-2 rounded-xl cursor-pointer"
+            className="console-btn-secondary flex-1 w-full py-2.5 px-3 text-xs flex items-center justify-center gap-2 rounded-xl cursor-pointer"
           >
             <ControllerBadge button="B" size="sm" />
-            <Library className="w-3.5 h-3.5" />
-            <span>Browse Library</span>
+            <Library className="w-3.5 h-3.5 shrink-0" />
+            <span>Library</span>
           </button>
+
+          {/* View Details */}
+          {onOpenDetails && (
+            <button
+              type="button"
+              onClick={onOpenDetails}
+              className="console-btn-secondary flex-1 w-full py-2.5 px-3 text-xs flex items-center justify-center gap-2 rounded-xl cursor-pointer"
+            >
+              <ControllerBadge button="X" size="sm" />
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>Details</span>
+            </button>
+          )}
         </div>
 
         {/* End Game Session */}

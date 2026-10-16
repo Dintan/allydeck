@@ -1,6 +1,6 @@
 {
   "name": "allydeck",
-  "version": "1.16.7",
+  "version": "1.16.8",
   "type": "module",
   "description": "Console-Grade Windows FSE Handheld Gaming Launcher for ASUS ROG Ally & Handheld PCs",
   "main": "electron/main.cjs",
