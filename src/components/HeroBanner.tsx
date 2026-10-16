@@ -23,7 +23,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   onOpenDetails,
   onToggleFavorite,
   heroMode = 'on',
-  cardSize = 'M',
+  cardSize: _cardSize = 'M',
   playingGameId,
   onResume,
   onStop,
@@ -102,20 +102,12 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   const storageBadge = getStorageBadge(game);
 
   // Responsive console height: balances cinematic showcase with the library below,
-  // ensuring Medium and Large cards never clip on 720p/800p/1080p handheld displays.
+  // ensuring the top kicker row never touches or overlaps the logo, and cards below never clip.
   const bannerHeightClass = isCompact
-    ? 'h-[136px] sm:h-[148px] md:h-[158px]'
+    ? 'h-[148px] sm:h-[160px] md:h-[172px]'
     : isPlayingActive
-      ? cardSize === 'L'
-        ? 'h-[148px] sm:h-[160px] md:h-[170px]'
-        : cardSize === 'M'
-          ? 'h-[156px] sm:h-[168px] md:h-[178px]'
-          : 'h-[165px] sm:h-[178px] md:h-[188px]'
-      : cardSize === 'L'
-        ? 'h-[174px] sm:h-[190px] md:h-[204px]'
-        : cardSize === 'M'
-          ? 'h-[186px] sm:h-[202px] md:h-[216px]'
-          : 'h-[198px] sm:h-[216px] md:h-[230px]';
+      ? 'h-[192px] sm:h-[208px] md:h-[222px]'
+      : 'h-[216px] sm:h-[232px] md:h-[246px]';
 
   return (
     <div className={`relative ${bannerHeightClass} w-full rounded-2xl overflow-hidden border border-white/[0.08] shadow-2xl transition-all duration-300 group bg-[#080a0f] shrink-0`}>
@@ -147,9 +139,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
       <div className="absolute inset-0 bg-gradient-to-r from-[#08090c] via-[#08090c]/80 to-transparent w-full md:w-4/5" />
 
       {/* Content Stage */}
-      <div className="absolute inset-0 p-3.5 sm:p-4.5 md:p-5 flex flex-col justify-between z-10">
+      <div className="absolute inset-0 p-3.5 sm:p-4.5 md:p-5 flex flex-col justify-between z-10 overflow-hidden">
         {/* Top Kicker Row: Source, Developer, Drive & Active Session Pill */}
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-between gap-3 shrink-0 pb-1">
           <div className="flex items-center gap-2 text-xs text-white/65 min-w-0">
             <span className="px-2 py-0.5 rounded-md bg-white/[0.09] backdrop-blur-md text-white/90 font-medium text-[11px] border border-white/[0.08] shrink-0">
               {sourceLabels[game.source] || game.source}
@@ -186,15 +178,15 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
         </div>
 
         {/* Bottom Showcase Lockup */}
-        <div key={game.id} className="space-y-1.5 sm:space-y-2 animate-hero-content">
+        <div key={game.id} className="space-y-1.5 sm:space-y-2 animate-hero-content min-h-0 pt-1">
           {/* Transparent Game Logo or Crisp Display Title */}
-          <div className="flex items-end min-h-[28px] sm:min-h-[36px]">
+          <div className="flex items-end min-h-[26px] sm:min-h-[34px] shrink-0">
             {game.logoUrl && !logoFailed ? (
               <img
                 key={game.logoUrl}
                 src={game.logoUrl}
                 alt={game.title}
-                className={`${isCompact || isPlayingActive ? 'max-h-8 sm:max-h-10 md:max-h-11' : 'max-h-9 sm:max-h-12 md:max-h-13'} max-w-[220px] sm:max-w-sm md:max-w-md object-contain object-left drop-shadow-[0_6px_20px_rgba(0,0,0,0.9)]`}
+                className="max-h-7 sm:max-h-9 md:max-h-11 max-w-[200px] sm:max-w-sm md:max-w-md object-contain object-left drop-shadow-[0_6px_20px_rgba(0,0,0,0.9)]"
                 onError={() => setLogoFailed(true)}
               />
             ) : (

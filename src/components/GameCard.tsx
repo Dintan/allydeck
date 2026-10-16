@@ -41,10 +41,10 @@ export const GameCard: React.FC<GameCardProps> = ({
 
   const sizeClass = className || (
     size === 'S'
-      ? 'h-[188px] sm:h-[208px] md:h-[220px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
+      ? 'h-[180px] sm:h-[198px] md:h-[210px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
       : size === 'L'
-        ? 'h-[250px] sm:h-[275px] md:h-[295px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
-        : 'h-[218px] sm:h-[240px] md:h-[255px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
+        ? 'h-[240px] sm:h-[262px] md:h-[280px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
+        : 'h-[210px] sm:h-[230px] md:h-[244px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
   );
 
   const displayImage = (!coverFailed && game.coverUrl) ? game.coverUrl : game.heroUrl;
