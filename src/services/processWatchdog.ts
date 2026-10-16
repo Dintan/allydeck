@@ -13,6 +13,7 @@ export interface PlaySession {
   /** Playnite-style: watch processes under this install folder */
   installDir?: string;
   seenGameProcess: boolean;
+  missCount: number;
 }
 
 /** Convert session wall time into whole minutes for library storage. */
@@ -79,6 +80,7 @@ export class ProcessWatchdog {
           pid,
           installDir: game.installDir,
           seenGameProcess: false,
+          missCount: 0,
         };
         this.startPolling();
       }
@@ -145,11 +147,16 @@ export class ProcessWatchdog {
           const data = await res.json();
           if (data?.active) {
             this.session.seenGameProcess = true;
+            this.session.missCount = 0;
             return;
           }
           // Only end after we've seen the game once (Steam can take a while to start)
           if (this.session.seenGameProcess) {
-            this.endSession();
+            this.session.missCount = (this.session.missCount || 0) + 1;
+            // Require 3 consecutive missed polls (12 seconds) before ending session
+            if (this.session.missCount >= 3) {
+              this.endSession();
+            }
             return;
           }
           // Give Steam ~90s to spawn before giving up on auto-end
@@ -159,7 +166,7 @@ export class ProcessWatchdog {
           }
         }
       } catch {
-        // ignore
+        // ignore network error
       }
     }
 
@@ -171,10 +178,15 @@ export class ProcessWatchdog {
       if (!res.ok) return;
       const data = await res.json();
       if (data?.alive === false) {
-        this.endSession();
+        this.session.missCount = (this.session.missCount || 0) + 1;
+        if (this.session.missCount >= 3) {
+          this.endSession();
+        }
+      } else {
+        this.session.missCount = 0;
       }
     } catch {
-      // ignore
+      // ignore network error
     }
   }
 }

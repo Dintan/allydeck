@@ -482,11 +482,10 @@ export const App: React.FC = () => {
   }, []);
 
   const handleResumeRunningGame = useCallback(async () => {
-    if (settings.fse.suspendLauncherOnGame) {
-      launcherSuspendedRef.current = true;
-      await suspendLauncher();
-    }
-  }, [settings.fse.suspendLauncherOnGame]);
+    setShowNowPlayingOverlay(false);
+    launcherSuspendedRef.current = true;
+    await suspendLauncher();
+  }, []);
 
   const handleLaunchGame = useCallback((game: Game) => {
     if (launchingGame) return;
@@ -684,14 +683,18 @@ export const App: React.FC = () => {
     },
     onButtonA: () => {
       if (launchingGame) return;
+      if (showNowPlayingOverlay) {
+        handleResumeRunningGame();
+        return;
+      }
       if (isQuickMenuOpen || isDetailModalOpen || isSettingsOpen || isKeyboardOpen) return;
       if (activeGame) {
         handleLaunchGame(activeGame);
       }
     },
     onButtonB: () => {
-      if (playingGame && !launchingGame && !isQuickMenuOpen && !isDetailModalOpen && !isSettingsOpen && !isKeyboardOpen) {
-        handleEndPlaySession();
+      if (showNowPlayingOverlay) {
+        setShowNowPlayingOverlay(false);
         return;
       }
       if (isKeyboardOpen) setIsKeyboardOpen(false);
@@ -701,6 +704,10 @@ export const App: React.FC = () => {
       else if (searchQuery) setSearchQuery('');
     },
     onButtonX: () => {
+      if (showNowPlayingOverlay) {
+        handleEndPlaySession();
+        return;
+      }
       if (!isQuickMenuOpen && !isDetailModalOpen && !isSettingsOpen && !isKeyboardOpen && activeGame) {
         setSelectedGameForDetails(activeGame);
         setIsDetailModalOpen(true);
@@ -795,8 +802,8 @@ export const App: React.FC = () => {
           onCycleSort={cycleSortOrder}
         />
 
-        {/* Live "Now Playing" Session Strip - Only when focused game differs from running game */}
-        {playingGame && !launchingGame && activeGame?.id !== playingGame.id && (
+        {/* Live "Now Playing" Session Strip */}
+        {playingGame && !launchingGame && !showNowPlayingOverlay && (
           <NowPlayingBar
             game={playingGame}
             startedAt={playStartedAt || Date.now()}
@@ -807,7 +814,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 px-4 md:px-6 py-2 overflow-hidden flex flex-col gap-2.5 max-w-full min-h-0">
+        <main className="flex-1 px-4 md:px-6 py-1.5 overflow-hidden flex flex-col gap-2 max-w-full min-h-0">
           {/* Showcase Hero Stage */}
           <HeroBanner
             game={activeGame}
@@ -818,6 +825,7 @@ export const App: React.FC = () => {
             }}
             onToggleFavorite={handleToggleFavorite}
             heroMode={settings.layout?.heroMode}
+            cardSize={settings.layout?.cardSize}
             playingGameId={playingGame?.id}
             onResume={handleResumeRunningGame}
             onStop={handleEndPlaySession}
@@ -940,12 +948,7 @@ export const App: React.FC = () => {
         <NowPlayingOverlay
           game={playingGame}
           startedAt={playStartedAt || Date.now()}
-          onResume={async () => {
-            if (settings.fse.suspendLauncherOnGame) {
-              launcherSuspendedRef.current = true;
-              await suspendLauncher();
-            }
-          }}
+          onResume={handleResumeRunningGame}
           onMinimizeToLibrary={() => setShowNowPlayingOverlay(false)}
           onEndSession={handleEndPlaySession}
         />

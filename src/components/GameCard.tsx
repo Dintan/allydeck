@@ -39,12 +39,12 @@ export const GameCard: React.FC<GameCardProps> = ({
     sideload: 'Local',
   };
 
-  const sizeWidthClass = className || (
-    size === 'S' 
-      ? 'w-36 sm:w-40' 
-      : size === 'L' 
-        ? 'w-52 sm:w-56' 
-        : 'w-44 sm:w-48'
+  const sizeClass = className || (
+    size === 'S'
+      ? 'h-[188px] sm:h-[208px] md:h-[220px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
+      : size === 'L'
+        ? 'h-[250px] sm:h-[275px] md:h-[295px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
+        : 'h-[218px] sm:h-[240px] md:h-[255px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
   );
 
   const displayImage = (!coverFailed && game.coverUrl) ? game.coverUrl : game.heroUrl;
@@ -61,7 +61,7 @@ export const GameCard: React.FC<GameCardProps> = ({
     <div
       onClick={handleCardClick}
       onDoubleClick={onLaunch}
-      className={`console-card meta-game-card group ${sizeWidthClass} shrink-0 aspect-[2/3] cursor-pointer flex flex-col justify-between p-3 select-none bg-[#0d1017] rounded-xl ${
+      className={`console-card meta-game-card group ${sizeClass} shrink-0 aspect-[2/3] cursor-pointer flex flex-col justify-between p-2.5 sm:p-3 select-none bg-[#0d1017] rounded-xl ${
         isFocused
           ? 'focused z-10'
           : isPlaying

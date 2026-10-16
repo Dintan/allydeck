@@ -91,7 +91,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
         <div
           ref={containerRef}
           onWheel={handleCarouselWheel}
-          className="flex items-center gap-3.5 sm:gap-4 overflow-x-auto py-2.5 px-2 scroll-smooth flex-1 min-h-0"
+          className="flex items-center gap-3 sm:gap-3.5 overflow-x-auto py-1.5 px-2 scroll-smooth flex-1 min-h-0"
           style={{ scrollbarWidth: 'none' }}
         >
           {games.map((game, index) => {
@@ -101,7 +101,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
               <div
                 key={game.id}
                 ref={isFocused ? activeCardRef : null}
-                className="shrink-0 flex items-center py-1.5"
+                className="shrink-0 flex items-center py-1 h-full"
               >
                 <GameCard
                   game={game}

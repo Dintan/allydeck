@@ -564,56 +564,18 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         // Always keep the user's typed/renamed title — never adopt a store's sequel guess
         const nextTitle = (customQuery || m.editTitle || latest.title || '').trim() || latest.title;
         const metaFitsQuery = !meta?.title || isCloseTitleMatch(nextTitle, meta.title);
+        // Only fill in form input values if currently blank so user can inspect and choose to save
+        if (isBlankMeta(m.editDeveloper) && metaFitsQuery && meta?.developer) setEditDeveloper(meta.developer);
+        if (isBlankMeta(m.editPublisher) && metaFitsQuery && (meta?.publisher || meta?.developer)) setEditPublisher(meta.publisher || meta.developer || '');
+        if (isBlankMeta(m.editReleaseDate) && metaFitsQuery && meta?.releaseDate) setEditReleaseDate(meta.releaseDate);
+        if (!m.editRating.trim() && metaFitsQuery && meta?.rating !== undefined) setEditRating(String(meta.rating));
+        if (!m.editGenres.trim() && metaFitsQuery && meta?.genres && meta.genres.length > 0) setEditGenres(meta.genres.join(', '));
+        if (isBlankMeta(m.editSummary) && metaFitsQuery && meta?.summary) setEditSummary(meta.summary);
 
-        const namedCover = assets.covers.find((c) => c.name && isCloseTitleMatch(nextTitle, c.name));
-        const namedHero = assets.heroes.find((h) => h.name && isCloseTitleMatch(nextTitle, h.name));
-        const namedLogo = assets.logos.find((l) => l.name && isCloseTitleMatch(nextTitle, l.name));
-
-        // Preserve any non-empty manual fields the user has set, only auto-filling blank/missing fields
-        const userDev = !isBlankMeta(m.editDeveloper) ? m.editDeveloper.trim() : (!isBlankMeta(latest.developer) ? latest.developer : undefined);
-        const userPub = !isBlankMeta(m.editPublisher) ? m.editPublisher.trim() : (!isBlankMeta(latest.publisher) ? latest.publisher : undefined);
-        const userRel = !isBlankMeta(m.editReleaseDate) ? m.editReleaseDate.trim() : (!isBlankMeta(latest.releaseDate) ? latest.releaseDate : undefined);
-        const userSum = !isBlankMeta(m.editSummary) ? m.editSummary.trim() : (!isBlankMeta(latest.summary) ? latest.summary : undefined);
-
-        const resolvedDev = userDev || (metaFitsQuery ? meta?.developer : undefined);
-        const resolvedPub = userPub || (metaFitsQuery ? (meta?.publisher || meta?.developer) : undefined) || resolvedDev;
-        const resolvedRel = userRel || (metaFitsQuery ? meta?.releaseDate : undefined);
-        const resolvedSum = userSum || (metaFitsQuery ? meta?.summary : undefined);
-        const resolvedRating = latest.rating !== undefined ? latest.rating : (metaFitsQuery ? meta?.rating : undefined);
-        const resolvedRatingDesc = latest.ratingDesc || (metaFitsQuery ? meta?.ratingDesc : undefined);
-        const resolvedGenres = (latest.genres && latest.genres.length > 0)
-          ? latest.genres
-          : (metaFitsQuery && meta?.genres && meta.genres.length > 0 ? meta.genres : latest.genres);
-
-        const updatedGame: Game = {
-          ...latest,
-          title: nextTitle,
-          coverUrl: (metaFitsQuery ? meta?.coverUrl : undefined) || namedCover?.url || assets.covers[0]?.url || latest.coverUrl,
-          heroUrl: (metaFitsQuery ? meta?.heroUrl : undefined) || namedHero?.url || assets.heroes[0]?.url || latest.heroUrl,
-          logoUrl: (metaFitsQuery ? meta?.logoUrl : undefined) || namedLogo?.url || assets.logos[0]?.url || latest.logoUrl,
-          summary: resolvedSum,
-          developer: resolvedDev,
-          publisher: resolvedPub,
-          releaseDate: resolvedRel,
-          rating: resolvedRating,
-          ratingDesc: resolvedRatingDesc,
-          genres: resolvedGenres,
-        };
-        gameRef.current = updatedGame;
-        setSearchTitle(nextTitle);
-        setEditTitle(updatedGame.title);
-        if (isBlankMeta(m.editDeveloper) && updatedGame.developer) setEditDeveloper(updatedGame.developer);
-        if (isBlankMeta(m.editPublisher) && updatedGame.publisher) setEditPublisher(updatedGame.publisher);
-        if (isBlankMeta(m.editReleaseDate) && updatedGame.releaseDate) setEditReleaseDate(updatedGame.releaseDate);
-        if (!m.editRating.trim() && updatedGame.rating !== undefined) setEditRating(String(updatedGame.rating));
-        if (!m.editGenres.trim() && updatedGame.genres && updatedGame.genres.length > 0) setEditGenres(updatedGame.genres.join(', '));
-        if (isBlankMeta(m.editSummary) && updatedGame.summary) setEditSummary(updatedGame.summary);
-
-        onUpdateGame(updatedGame);
         setStatusMsg(
           metaFitsQuery
-            ? `Synced store profiles & artwork for "${nextTitle}"${hintSuffix}.`
-            : `Found artwork for "${query}". Title kept as typed — pick a cover or store profile if needed.`,
+            ? `Found online artwork & store profiles for "${nextTitle}"${hintSuffix}. Select artwork or edit metadata below.`
+            : `Found artwork for "${query}". Title kept as typed — pick artwork or save metadata as needed.`,
         );
       } else {
         setStatusMsg(`No artwork found for "${query}". Try adjusting the title or studio in Metadata.`);
@@ -660,9 +622,9 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
       summary: newSummary,
       rating: newRating,
       ratingDesc: newRatingDesc,
-      coverUrl: cand.coverUrl || current.coverUrl,
-      heroUrl: cand.heroUrl || current.heroUrl,
-      logoUrl: cand.logoUrl || current.logoUrl,
+      coverUrl: current.coverUrl || cand.coverUrl,
+      heroUrl: current.heroUrl || cand.heroUrl,
+      logoUrl: current.logoUrl || cand.logoUrl,
     };
     gameRef.current = updatedGame;
     onUpdateGame(updatedGame);

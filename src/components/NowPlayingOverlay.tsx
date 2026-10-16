@@ -28,6 +28,20 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
     return () => window.clearInterval(id);
   }, [startedAt]);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' || e.key === 'Backspace') {
+        e.preventDefault();
+        onMinimizeToLibrary();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        onResume();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onMinimizeToLibrary, onResume]);
+
   const backdrop = game.heroUrl || game.coverUrl;
 
   return (
@@ -94,6 +108,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
           onClick={onEndSession}
           className="text-xs text-red-400/80 hover:text-red-400 flex items-center gap-1.5 pt-1 transition-colors cursor-pointer"
         >
+          <ControllerBadge button="X" size="sm" />
           <Square className="w-3 h-3 fill-red-400" />
           <span>End Game Process</span>
         </button>

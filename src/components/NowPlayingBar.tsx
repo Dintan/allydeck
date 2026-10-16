@@ -16,7 +16,7 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({
   startedAt,
   onResume,
   onStop,
-  isFocusedOnRunningGame = false,
+  isFocusedOnRunningGame: _isFocusedOnRunningGame = false,
 }) => {
   const [elapsedMs, setElapsedMs] = useState(() => Math.max(0, Date.now() - startedAt));
 
@@ -38,8 +38,8 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({
   const bgBackdrop = game.heroUrl || game.coverUrl;
 
   return (
-    <div className="w-full px-4 md:px-6 pt-1 pb-0.5 shrink-0 z-20">
-      <div className="relative overflow-hidden rounded-xl border border-emerald-500/30 bg-[#090d10] px-3 py-1 flex items-center justify-between gap-3 shadow-xl group h-11 sm:h-12">
+    <div className="w-full px-4 md:px-6 pt-0.5 pb-0.5 shrink-0 z-20">
+      <div className="relative overflow-hidden rounded-xl border border-emerald-500/30 bg-[#090d10] px-3 py-0.5 flex items-center justify-between gap-3 shadow-xl group h-10 sm:h-11">
         {/* Ambient subtle hero background tint */}
         {bgBackdrop && (
           <div
@@ -98,17 +98,15 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({
             )}
           </div>
 
-          {/* Resume Button: ONLY shown if user is NOT already focused on this game */}
-          {!isFocusedOnRunningGame && (
-            <button
-              onClick={onResume}
-              className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
-              title={`Resume ${game.title}`}
-            >
-              <Play className="w-3 h-3 fill-white" />
-              <span className="hidden sm:inline">Resume</span>
-            </button>
-          )}
+          {/* Resume Button */}
+          <button
+            onClick={onResume}
+            className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer"
+            title={`Resume ${game.title}`}
+          >
+            <Play className="w-3 h-3 fill-white" />
+            <span className="hidden sm:inline">Resume</span>
+          </button>
 
           {/* Stop / End Session Button */}
           <button

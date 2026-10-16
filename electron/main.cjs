@@ -2,11 +2,35 @@ const { app, BrowserWindow, globalShortcut, ipcMain, dialog } = require('electro
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
+
+const logPath = path.join(os.homedir(), 'allydeck-launch.log');
+function log(msg) {
+  try {
+    // Automatically truncate if log exceeds 50KB so it never grows large
+    if (fs.existsSync(logPath) && fs.statSync(logPath).size > 50 * 1024) {
+      fs.writeFileSync(logPath, `[${new Date().toISOString()}] (Log rotated)\n`);
+    }
+    fs.appendFileSync(logPath, `[${new Date().toISOString()}] ${msg}\n`);
+  } catch {}
+}
+
+log(`=== AllyDeck Process Launched pid=${process.pid} ===`);
+
+process.on('uncaughtException', (err) => {
+  log(`UNCAUGHT EXCEPTION: ${err && err.stack ? err.stack : err}`);
+});
+process.on('unhandledRejection', (err) => {
+  log(`UNHANDLED REJECTION: ${err && err.stack ? err.stack : err}`);
+});
 
 // Enforce single instance lock so multiple AllyDeck processes never collide
 const gotTheLock = app.requestSingleInstanceLock();
+log(`requestSingleInstanceLock result: ${gotTheLock}`);
 if (!gotTheLock) {
+  log('Another instance is already running! Terminating this duplicate process.');
   app.quit();
+  process.exit(0);
 }
 
 let mainWindow = null;
@@ -27,7 +51,13 @@ function startEmbeddedBackend(port = 3456) {
     serverApp.use((req, res, next) => {
       if (req.method !== 'POST') return next();
       const origin = req.headers.origin;
-      if (!origin || !allowedOrigins.has(origin)) {
+      const referer = req.headers.referer;
+      const host = req.headers.host;
+      const isAllowedOrigin = origin && allowedOrigins.has(origin);
+      const isAllowedReferer = referer && (referer.startsWith('http://127.0.0.1') || referer.startsWith('http://localhost'));
+      const isLocalhostHost = host && (host.startsWith('127.0.0.1') || host.startsWith('localhost'));
+
+      if (!isAllowedOrigin && !isAllowedReferer && (!isLocalhostHost || origin)) {
         console.warn('[AllyDeck Backend] Rejected cross-origin POST', origin || '(no Origin)', req.url);
         res.status(403).json({ success: false, error: 'Cross-origin request rejected' });
         return;
@@ -403,10 +433,12 @@ function startEmbeddedBackend(port = 3456) {
           allowedOrigins.add(`http://127.0.0.1:${actualPort}`);
           allowedOrigins.add(`http://localhost:${actualPort}`);
           serverInstance = server;
+          log(`Embedded backend server bound to port ${actualPort}`);
           resolve(`http://127.0.0.1:${actualPort}`);
         });
 
         server.on('error', (err) => {
+          log(`[AllyDeck Backend server error] ${err.message}`);
           console.warn('[AllyDeck Backend]', err.message);
           if (listenPort !== 0) {
             tryListen(0); // Fallback to dynamic port
@@ -415,6 +447,7 @@ function startEmbeddedBackend(port = 3456) {
           }
         });
       } catch (e) {
+        log(`[AllyDeck Backend Catch] ${e.message}`);
         console.error('[AllyDeck Backend Catch]', e);
         resolve('http://127.0.0.1:3456');
       }
@@ -425,15 +458,13 @@ function startEmbeddedBackend(port = 3456) {
 }
 
 async function createWindow() {
+  log('createWindow: start');
   const distHtmlPath = path.join(__dirname, '..', 'dist', 'index.html');
   const hasBuiltDist = fs.existsSync(distHtmlPath);
   const isDev = process.env.VITE_DEV === 'true' || (!hasBuiltDist && !app.isPackaged);
-  let targetUrl = 'http://localhost:5173';
+  log(`createWindow: isDev=${isDev}, hasBuiltDist=${hasBuiltDist}, isPackaged=${app.isPackaged}`);
 
-  if (!isDev || hasBuiltDist) {
-    targetUrl = await startEmbeddedBackend(3456);
-  }
-
+  // 1. Create and display window IMMEDIATELY so the process never appears hung
   mainWindow = new BrowserWindow({
     width: 1920,
     height: 1080,
@@ -442,7 +473,7 @@ async function createWindow() {
     frame: false,
     autoHideMenuBar: true,
     backgroundColor: '#07080a',
-    show: false,
+    show: true,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -450,46 +481,70 @@ async function createWindow() {
     },
   });
 
-  mainWindow.once('ready-to-show', () => {
-    if (mainWindow) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  });
+  mainWindow.show();
+  mainWindow.focus();
+  log('createWindow: BrowserWindow created and shown');
 
-  // Runtime navigation guards: the kiosk window must stay on the launcher origin
-  mainWindow.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // 2. Start embedded backend server
+  let targetUrl = 'http://localhost:5173';
+  if (!isDev || hasBuiltDist) {
+    try {
+      log('Starting embedded backend server...');
+      targetUrl = await Promise.race([
+        startEmbeddedBackend(3456),
+        new Promise((resolve) => setTimeout(() => resolve('http://127.0.0.1:3456'), 3000))
+      ]);
+      log(`Embedded backend resolved to: ${targetUrl}`);
+    } catch (e) {
+      log(`Embedded backend error: ${e && e.message ? e.message : e}`);
+      targetUrl = 'http://127.0.0.1:3456';
+    }
+  }
+
+  // 3. Navigation guards
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, url) => {
-    if (!String(url).startsWith(targetUrl)) {
-      console.warn('[AllyDeck] Blocked navigation to', url);
+    try {
+      const parsed = new URL(url);
+      const isLoopback = parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost';
+      if (!isLoopback && parsed.protocol !== 'file:') {
+        log(`Blocked external navigation to: ${url}`);
+        event.preventDefault();
+      }
+    } catch {
       event.preventDefault();
     }
   });
 
-  // Safety fallback: ensure window is visible after 1.5s even if ready-to-show is delayed
-  setTimeout(() => {
-    if (mainWindow) {
-      mainWindow.show();
-      mainWindow.focus();
-    }
-  }, 1500);
+  mainWindow.webContents.on('did-finish-load', () => {
+    log('mainWindow: did-finish-load successful');
+  });
 
-  // Bounded retry loop — previously replayed loadURL forever when the
-  // embedded backend was unreachable.
+  // 4. Retry loop with direct file fallback
   let failedLoadAttempts = 0;
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
+    log(`mainWindow: did-fail-load code=${errorCode} desc=${errorDescription} url=${validatedURL}`);
     if (errorCode === -3) return; // ERR_ABORTED is benign (navigation superseded)
-    console.error('[AllyDeck Load Error]', errorCode, errorDescription, validatedURL);
     failedLoadAttempts += 1;
+    if (failedLoadAttempts === 2 && hasBuiltDist) {
+      log(`Falling back to direct file load: ${distHtmlPath}`);
+      mainWindow.loadFile(distHtmlPath).catch((err) => log(`loadFile error: ${err}`));
+      return;
+    }
     if (failedLoadAttempts >= 5) return;
     setTimeout(() => {
-      if (mainWindow) mainWindow.loadURL(targetUrl);
+      if (mainWindow) {
+        log(`Retrying loadURL(${targetUrl})...`);
+        mainWindow.loadURL(targetUrl);
+      }
     }, 1000);
   });
 
+  log(`Loading targetUrl: ${targetUrl}`);
   mainWindow.loadURL(targetUrl);
 
   mainWindow.on('closed', () => {
+    log('mainWindow: closed');
     mainWindow = null;
   });
 
@@ -516,6 +571,9 @@ app.whenReady().then(() => {
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.setFullScreen(true);
+      mainWindow.setKiosk(true);
+      mainWindow.show();
       mainWindow.focus();
     }
   });

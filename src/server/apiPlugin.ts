@@ -32,8 +32,8 @@ export function nativeScannerPlugin(): Plugin {
           const host = req.headers.host || '';           // e.g. localhost:5173
           const origin = req.headers.origin || '';
           const originHost = origin ? origin.replace(/^https?:\/\//, '') : '';
-          if (originHost !== host) {
-            console.warn('[AllyDeck API] Rejected cross-origin POST from Origin:', origin || '(no Origin)', req.url);
+          if (origin && originHost !== host) {
+            console.warn('[AllyDeck API] Rejected cross-origin POST from Origin:', origin, req.url);
             res.statusCode = 403;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify({ success: false, error: 'Cross-origin request rejected' }));
