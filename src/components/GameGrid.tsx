@@ -59,7 +59,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
         </div>
         <div>
           <h3 className="font-display text-sm font-semibold text-white/90">No matching games</h3>
-          <p className="text-xs text-white/45 max-w-xs mt-0.5">
+          <p className="text-xs text-white/55 max-w-xs mt-0.5">
             Adjust your filter or add a local executable directly to your library.
           </p>
         </div>

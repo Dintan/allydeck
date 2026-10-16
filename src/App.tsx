@@ -842,7 +842,7 @@ export const App: React.FC = () => {
         </main>
 
         {/* Persistent Console Gamepad Footer Legend */}
-        <footer className="h-9 px-4 md:px-6 flex items-center justify-between text-xs text-white/50 bg-[#08090c]/95 border-t border-white/[0.06] shrink-0 z-20 select-none">
+        <footer className="h-9 px-4 md:px-6 flex items-center justify-between text-xs text-white/55 bg-[#08090c]/95 border-t border-white/[0.06] shrink-0 z-20 select-none">
           <div className="flex items-center gap-4 sm:gap-5">
             <div className="flex items-center gap-1.5">
               <ControllerBadge button="A" size="sm" />
@@ -879,7 +879,7 @@ export const App: React.FC = () => {
               <ControllerBadge button="Menu" size="sm" />
               <span className="text-white/65">Performance</span>
             </div>
-            <div className="hidden md:flex items-center text-[11px] text-white/35 border-l border-white/[0.08] pl-4">
+            <div className="hidden md:flex items-center text-[11px] text-white/45 border-l border-white/[0.08] pl-4">
               <span>{hardware?.deviceName || (hardware?.isHandheld ? 'Handheld PC' : 'Desktop PC')}</span>
             </div>
           </div>

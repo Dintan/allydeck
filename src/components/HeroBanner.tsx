@@ -56,7 +56,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
     return (
       <div className={`${heroMode === 'compact' ? 'h-28' : 'h-44 sm:h-52'} w-full rounded-2xl bg-[#0c0e14] border border-white/[0.06] flex flex-col items-center justify-center text-white/40 space-y-1 shrink-0`}>
         <span className="text-xs font-medium text-white/65">No game selected</span>
-        <span className="text-[11px] text-white/35">Choose a title from your library below</span>
+        <span className="text-[11px] text-white/45">Choose a title from your library below</span>
       </div>
     );
   }

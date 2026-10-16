@@ -440,7 +440,7 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
                 }}
                 className="w-full h-1.5 rounded-lg bg-white/[0.1] accent-rose-500 cursor-pointer"
               />
-              <div className="flex items-center justify-between text-[11px] text-white/40 font-mono">
+              <div className="flex items-center justify-between text-[11px] text-white/55 font-mono">
                 <span>{hardware.minTdp || 7}W min</span>
                 <span>{hardware.maxTdp || 35}W max</span>
               </div>

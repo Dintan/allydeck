@@ -61,7 +61,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
             <Clock className="w-4 h-4 text-emerald-400/80" />
             {formatElapsed(elapsedMs)}
           </p>
-          <p className="text-[11px] text-white/40">Gameplay session active</p>
+          <p className="text-[11px] text-white/55">Gameplay session active</p>
         </div>
 
         <div className="flex flex-col sm:flex-row items-center gap-2.5 w-full mt-2">

@@ -182,7 +182,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
             value={query}
             onChange={(e) => onChangeQuery(e.target.value)}
             autoFocus
-            className="w-full bg-transparent text-white placeholder-white/40 text-sm font-medium focus:outline-none"
+            className="w-full bg-transparent text-white placeholder-white/50 text-sm font-medium focus:outline-none"
           />
           {query && (
             <button
@@ -253,7 +253,7 @@ export const VirtualKeyboard: React.FC<VirtualKeyboardProps> = ({
           </div>
 
           {/* Gamepad Prompt Hint */}
-          <div className="flex items-center justify-center gap-4 pt-2 border-t border-white/[0.06] text-[10px] text-white/40">
+          <div className="flex items-center justify-center gap-4 pt-2 border-t border-white/[0.06] text-[10px] text-white/55">
             <span className="flex items-center gap-1">
               <ControllerBadge button="A" size="sm" />
               <span>Type</span>
