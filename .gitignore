@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-server/
+release/
+.vite/
+
+# Electron / packager artifacts
+*.exe
+*.exe.blockmap
+
+# Logs & temp
+*.log
+npm-debug.log*
+
+# OS artifacts
+Thumbs.db
+.DS_Store
+
+# Ignore scratch caches
+.agents/*.cache

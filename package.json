@@ -1,0 +1,81 @@
+{
+  "name": "allydeck",
+  "version": "1.15.1",
+  "type": "module",
+  "description": "Console-Grade Windows FSE Handheld Gaming Launcher for ASUS ROG Ally & Handheld PCs",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite",
+    "build": "node scripts/build-all.cjs",
+    "preview": "vite preview",
+    "electron:dev": "cross-env NODE_ENV=development electron electron/main.cjs",
+    "package": "node scripts/build-all.cjs && npx electron-builder --win nsis --x64",
+    "dist:win": "node scripts/build-all.cjs && npx electron-builder --win nsis --x64"
+  },
+  "build": {
+    "appId": "com.antigravity.allydeck",
+    "productName": "AllyDeck",
+    "npmRebuild": false,
+    "asar": true,
+    "asarUnpack": [
+      "dist-server/*.ps1",
+      "src/server/*.ps1"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-server/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "signExecutable": false,
+      "requestedExecutionLevel": "requireAdministrator"
+    },
+    "nsis": {
+      "oneClick": true,
+      "allowToChangeInstallationDirectory": false,
+      "deleteAppDataOnUninstall": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "AllyDeck"
+    }
+  },
+  "keywords": [
+    "rog-ally",
+    "handheld",
+    "game-launcher",
+    "windows-fse",
+    "steamdeck",
+    "playnite-alternative"
+  ],
+  "author": "Antigravity",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.2.1",
+    "lucide-react": "^1.16.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.0",
+    "@types/node": "^22.13.1",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "cross-env": "^10.1.0",
+    "electron": "^43.4.0",
+    "electron-builder": "^26.15.3",
+    "postcss": "^8.5.1",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "wait-on": "^9.1.0"
+  }
+}

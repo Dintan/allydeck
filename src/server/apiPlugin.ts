@@ -1,0 +1,441 @@
+import { Plugin } from 'vite';
+import { spawn } from 'child_process';
+import fs from 'fs';
+import path from 'path';
+import { hardwareDaemon } from './hardwareDaemon';
+import { 
+  getMountedDrives,
+  scanRealSteamGames, 
+  scanRealEpicGames, 
+  scanRealGOGGames,
+  scanRealXboxGames, 
+  scanRealDirectoryGames,
+  launchRealProcess,
+  isPidAlive,
+  isDirectoryProcessActive,
+  openFolderDialogAsync,
+  openFileDialogAsync,
+} from './nativeScanners';
+import { Game } from '../types';
+import { searchStoreArtwork } from './metadataProviders';
+
+
+export function nativeScannerPlugin(): Plugin {
+  return {
+    name: 'allydeck-native-scanners',
+    configureServer(server) {
+      hardwareDaemon.ensureStarted();
+      server.middlewares.use(async (req, res, next) => {
+        // Cross-origin protection for state-changing POSTs (dev parity with electron/main.cjs).
+        // The Vite page origin is the *only* client allowed to drive hardware / launch APIs.
+        if (req.method === 'POST') {
+          const host = req.headers.host || '';           // e.g. localhost:5173
+          const origin = req.headers.origin || '';
+          const originHost = origin ? origin.replace(/^https?:\/\//, '') : '';
+          if (originHost !== host) {
+            console.warn('[AllyDeck API] Rejected cross-origin POST from Origin:', origin || '(no Origin)', req.url);
+            res.statusCode = 403;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: false, error: 'Cross-origin request rejected' }));
+            return;
+          }
+        }
+
+        const url = req.url || '';
+
+        // 1. Get Mounted Windows Drives: GET /api/drives
+        if (url === '/api/drives' && req.method === 'GET') {
+          try {
+            const drives = getMountedDrives();
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: true, drives }));
+          } catch (err: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: err.message }));
+          }
+          return;
+        }
+
+        // 2. Directory Explorer for In-App Folder Picker: GET /api/explore
+        if (url.startsWith('/api/explore') && req.method === 'GET') {
+          try {
+            const parsedUrl = new URL(url, 'http://localhost');
+            let targetPath = parsedUrl.searchParams.get('path') || 'C:\\';
+            targetPath = path.resolve(targetPath);
+
+            let parentPath: string | null = null;
+            const parsed = path.parse(targetPath);
+            if (targetPath.toLowerCase() !== parsed.root.toLowerCase()) {
+              parentPath = path.dirname(targetPath);
+            }
+
+            const directories: string[] = [];
+            if (fs.existsSync(targetPath)) {
+              try {
+                const entries = fs.readdirSync(targetPath, { withFileTypes: true });
+                for (const entry of entries) {
+                  try {
+                    if (entry.isDirectory() || entry.isSymbolicLink()) {
+                      const name = entry.name;
+                      if (!name.startsWith('$') && name !== 'System Volume Information' && name !== 'Recovery' && !name.startsWith('.')) {
+                        directories.push(path.join(targetPath, name));
+                      }
+                    }
+                  } catch {}
+                }
+              } catch (err) {
+                console.warn('Readdir permission warning for', targetPath, err);
+              }
+            }
+
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({
+              success: true,
+              currentPath: targetPath,
+              parentPath,
+              directories: directories.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' })),
+            }));
+          } catch (e: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: e.message, directories: [] }));
+          }
+          return;
+        }
+
+        // 3. Multi-Source Cover, Hero, Logo & Metadata Search
+        //    POST is preferred (keys stay out of URLs); GET retained for compatibility.
+        if ((url.startsWith('/api/covers/search')) && (req.method === 'GET' || req.method === 'POST')) {
+          try {
+            let title = '';
+            let key = '';
+            let rawgKey: string | undefined;
+            let igdbClientId: string | undefined;
+            let igdbClientSecret: string | undefined;
+            let theGamesDbKey: string | undefined;
+            let developer: string | undefined;
+            let publisher: string | undefined;
+
+            if (req.method === 'POST') {
+              let body = '';
+              req.on('data', (chunk) => { body += chunk; });
+              req.on('end', async () => {
+                try {
+                  const b = body ? JSON.parse(body) : {};
+                  title = String(b.title || '').trim();
+                  key = String(b.key || '').trim();
+                  rawgKey = b.rawgKey || undefined;
+                  igdbClientId = b.igdbClientId || undefined;
+                  igdbClientSecret = b.igdbClientSecret || undefined;
+                  theGamesDbKey = b.theGamesDbKey || undefined;
+                  developer = b.developer || undefined;
+                  publisher = b.publisher || undefined;
+
+                  const result = await runStoreArtworkSearch(title, {
+                    steamGridDbKey: key,
+                    rawgKey,
+                    igdbClientId,
+                    igdbClientSecret,
+                    theGamesDbKey,
+                    developer,
+                    publisher,
+                  });
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ success: true, ...result }));
+                } catch (e: any) {
+                  console.error('[API Cover Search Error]', e);
+                  res.statusCode = 500;
+                  res.end(JSON.stringify({ success: false, error: e.message, covers: [], heroes: [], logos: [] }));
+                }
+              });
+              return;
+            }
+
+            const parsedUrl = new URL(url, 'http://localhost');
+            title = parsedUrl.searchParams.get('title') || '';
+            key = parsedUrl.searchParams.get('key') || '';
+            rawgKey = parsedUrl.searchParams.get('rawgKey') || undefined;
+            igdbClientId = parsedUrl.searchParams.get('igdbClientId') || undefined;
+            igdbClientSecret = parsedUrl.searchParams.get('igdbClientSecret') || undefined;
+            theGamesDbKey = parsedUrl.searchParams.get('theGamesDbKey') || undefined;
+            developer = parsedUrl.searchParams.get('developer') || undefined;
+            publisher = parsedUrl.searchParams.get('publisher') || undefined;
+
+            if (!title.trim()) {
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, metadata: null, covers: [], heroes: [], logos: [] }));
+              return;
+            }
+
+            const result = await runStoreArtworkSearch(title.trim(), {
+              steamGridDbKey: key,
+              rawgKey,
+              igdbClientId,
+              igdbClientSecret,
+              theGamesDbKey,
+              developer,
+              publisher,
+            });
+
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: true, ...result }));
+          } catch (e: any) {
+            console.error('[API Cover Search Error]', e);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: e.message, covers: [], heroes: [], logos: [] }));
+          }
+          return;
+        }
+
+        async function runStoreArtworkSearch(title: string, opts: {
+          steamGridDbKey?: string;
+          rawgKey?: string;
+          igdbClientId?: string;
+          igdbClientSecret?: string;
+          theGamesDbKey?: string;
+          developer?: string;
+          publisher?: string;
+        }) {
+          return await searchStoreArtwork(title, {
+            steamGridDbKey: opts.steamGridDbKey,
+            rawgKey: opts.rawgKey,
+            igdbClientId: opts.igdbClientId,
+            igdbClientSecret: opts.igdbClientSecret,
+            theGamesDbKey: opts.theGamesDbKey,
+            developer: opts.developer ? opts.developer.trim() : undefined,
+            publisher: opts.publisher ? opts.publisher.trim() : undefined,
+          });
+        }
+
+        // 5. Open Native Folder Browser Dialog: POST /api/browse-folder
+        if (url === '/api/browse-folder' && req.method === 'POST') {
+          try {
+            const selectedPath = await openFolderDialogAsync();
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: true, path: selectedPath }));
+          } catch (err: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: err.message }));
+          }
+          return;
+        }
+
+        // 5b. Open Native File Picker Dialog: POST /api/browse-file
+        if (url === '/api/browse-file' && req.method === 'POST') {
+          try {
+            const selectedPath = await openFileDialogAsync();
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: true, path: selectedPath }));
+          } catch (err: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: err.message }));
+          }
+          return;
+        }
+
+        // 3. Hardware Real Telemetry: GET /api/hardware/telemetry (Zero Latency In-Memory)
+        if (url === '/api/hardware/telemetry' && req.method === 'GET') {
+          try {
+            const data = hardwareDaemon.getTelemetry();
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: true, telemetry: data }));
+          } catch (e: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: e.message }));
+          }
+          return;
+        }
+
+        // 4. Hardware Master Volume: POST /api/hardware/volume (Zero Latency IPC)
+        if (url === '/api/hardware/volume' && req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => body += chunk);
+          req.on('end', () => {
+            try {
+              const { volume } = JSON.parse(body);
+              hardwareDaemon.setVolume(Number(volume));
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true }));
+            } catch (e: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: e.message }));
+            }
+          });
+          return;
+        }
+
+        // 5. Hardware Brightness: POST /api/hardware/brightness (Zero Latency IPC)
+        if (url === '/api/hardware/brightness' && req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => body += chunk);
+          req.on('end', () => {
+            try {
+              const { brightness } = JSON.parse(body);
+              hardwareDaemon.setBrightness(Number(brightness));
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true }));
+            } catch (e: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: e.message }));
+            }
+          });
+          return;
+        }
+
+        // 6. Hardware TDP Profile: POST /api/hardware/tdp (Zero Latency IPC)
+        if (url === '/api/hardware/tdp' && req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => body += chunk);
+          req.on('end', () => {
+            try {
+              const { profile, watts } = JSON.parse(body);
+              hardwareDaemon.setTdp(String(profile || ''), Number(watts || 15));
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true }));
+            } catch (e: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: e.message }));
+            }
+          });
+          return;
+        }
+
+        // 7. Switch to Windows Desktop: POST /api/hardware/desktop
+        if (url === '/api/hardware/desktop' && req.method === 'POST') {
+          try {
+            spawn('explorer.exe', [], { detached: true, stdio: 'ignore' }).unref();
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: true }));
+          } catch (e: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: e.message }));
+          }
+          return;
+        }
+
+        // 8. Real Scan Endpoint: POST /api/scan
+        if (url === '/api/scan' && req.method === 'POST') {
+          let body = '';
+          req.on('data', (chunk) => {
+            body += chunk;
+          });
+
+          req.on('end', async () => {
+            try {
+              const settings = body ? JSON.parse(body) : {};
+              const foundGames: Game[] = [];
+
+              // Scan Steam (across all drives and configured folders)
+              if (settings.steamEnabled !== false) {
+                const steamCustom = [
+                  ...(settings.steamCustomPaths || []),
+                  ...(settings.customFoldersToScan || []),
+                  ...(settings.drivesToScan || []),
+                ];
+                const steam = scanRealSteamGames(steamCustom);
+                if (Array.isArray(steam)) foundGames.push(...steam);
+              }
+
+              // Scan Epic Games (Async with live art resolver)
+              if (settings.epicEnabled !== false) {
+                const epicCustom = [
+                  ...(settings.customFoldersToScan || []),
+                  ...(settings.drivesToScan || []),
+                ];
+                const epic = await scanRealEpicGames(epicCustom);
+                if (Array.isArray(epic)) foundGames.push(...epic);
+              }
+
+              // Scan GOG Galaxy & GOG Games (Async with live art resolver)
+              if (settings.gogEnabled !== false) {
+                const gogCustom = [
+                  ...(settings.customFoldersToScan || []),
+                  ...(settings.drivesToScan || []),
+                ];
+                const gog = await scanRealGOGGames(gogCustom);
+                if (Array.isArray(gog)) foundGames.push(...gog);
+              }
+
+              // Scan Xbox & Windows Verified Games
+              if (settings.xboxEnabled !== false) {
+                const xbox = await scanRealXboxGames();
+                if (Array.isArray(xbox)) foundGames.push(...xbox);
+              }
+
+              // Scan User Selected Drives and Custom Folders (Async with live art resolver)
+              const customTargets: string[] = [
+                ...(settings.drivesToScan || []),
+                ...(settings.customFoldersToScan || []),
+              ];
+
+              if (customTargets.length > 0) {
+                const extList = settings.customExtensions || ['.exe', '.iso', '.chd', '.nsp', '.xci', '.bin', '.zip', '.rvz'];
+                const depth = settings.scanDepth || 3;
+                const dirGames = await scanRealDirectoryGames(customTargets, extList, depth);
+                if (Array.isArray(dirGames)) foundGames.push(...dirGames);
+              }
+
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, games: foundGames }));
+            } catch (err: any) {
+              console.error('Scan error:', err);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+          });
+          return;
+        }
+
+        // 9. Real Launch Endpoint: POST /api/launch
+        if (url === '/api/launch' && req.method === 'POST') {
+          let body = '';
+          req.on('data', (chunk) => {
+            body += chunk;
+          });
+
+          req.on('end', async () => {
+            try {
+              const { launchUri } = JSON.parse(body);
+              const result = await launchRealProcess(launchUri);
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify(result));
+            } catch (err: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+          });
+          return;
+        }
+
+        // 9b. Process alive check: GET /api/process/alive?pid=
+        if (url.startsWith('/api/process/alive') && req.method === 'GET') {
+          try {
+            const u = new URL(req.url || '', 'http://127.0.0.1');
+            const pid = Number(u.searchParams.get('pid'));
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: true, alive: isPidAlive(pid), pid }));
+          } catch (err: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: err.message }));
+          }
+          return;
+        }
+
+        // 9c. Playnite-style folder process watch
+        if (url.startsWith('/api/process/dir-active') && req.method === 'GET') {
+          try {
+            const u = new URL(req.url || '', 'http://127.0.0.1');
+            const dir = u.searchParams.get('path') || '';
+            res.setHeader('Content-Type', 'application/json');
+            res.end(JSON.stringify({ success: true, active: isDirectoryProcessActive(dir), path: dir }));
+          } catch (err: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: err.message }));
+          }
+          return;
+        }
+
+        next();
+      });
+    },
+  };
+}

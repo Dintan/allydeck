@@ -1,0 +1,1883 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { Game, HardwareState, MetadataSettings } from '../types';
+import { 
+  X, Heart, Image, Check, RefreshCw, Terminal, EyeOff, Trash2,
+  Battery, BatteryCharging, Star, Layers, Link as LinkIcon, FileText, Save, CheckCircle2,
+  Search, Calendar, Tag
+} from 'lucide-react';
+import { ControllerBadge } from './ControllerBadge';
+import { SteamGridDbService, SteamGridImage, ScrapedGameMetadata } from '../services/metadata/steamGridDb';
+import { isCloseTitleMatch } from '../server/titleMatch';
+import { isAppInputActive } from '../hooks/inputGate';
+import { soundEngine } from '../services/sound/soundEngine';
+
+interface GameDetailModalProps {
+  game: Game | null;
+  isOpen: boolean;
+  onClose: () => void;
+  onLaunch: (game: Game) => void;
+  onToggleFavorite: (gameId: string) => void;
+  onUpdateGame: (updatedGame: Game) => void;
+  onHideGame: (gameId: string) => void;
+  steamGridDbKey: string;
+  metadataSettings?: MetadataSettings;
+  hardware?: HardwareState;
+}
+
+export const GameDetailModal: React.FC<GameDetailModalProps> = ({
+  game,
+  isOpen,
+  onClose,
+  onLaunch,
+  onToggleFavorite,
+  onUpdateGame,
+  onHideGame,
+  steamGridDbKey,
+  metadataSettings,
+  hardware,
+}) => {
+  const [activeTab, setActiveTab] = useState<'overview' | 'covers' | 'metadata' | 'launch'>('overview');
+  const [artworkSubTab, setArtworkSubTab] = useState<'covers' | 'heroes' | 'logos'>('covers');
+  const [fetchedGrids, setFetchedGrids] = useState<SteamGridImage[]>([]);
+  const [fetchedHeroes, setFetchedHeroes] = useState<SteamGridImage[]>([]);
+  const [fetchedLogos, setFetchedLogos] = useState<SteamGridImage[]>([]);
+  const [metadataCandidates, setMetadataCandidates] = useState<ScrapedGameMetadata[]>([]);
+  const [isLoadingCovers, setIsLoadingCovers] = useState<boolean>(false);
+  const [statusMsg, setStatusMsg] = useState<string>('');
+  const [focusedCoverIndex, setFocusedCoverIndex] = useState<number>(0);
+  const [coverFocusArea, setCoverFocusArea] = useState<'tabs' | 'grid'>('grid');
+  const [overviewFocusIdx, setOverviewFocusIdx] = useState<number>(0);
+  const [searchTitle, setSearchTitle] = useState<string>('');
+  const [showCustomUrlInput, setShowCustomUrlInput] = useState<boolean>(false);
+  const [customCoverInput, setCustomCoverInput] = useState<string>('');
+  const [customExePath, setCustomExePath] = useState<string>(game?.executablePath || '');
+  const [customLaunchUri, setCustomLaunchUri] = useState<string>(game?.launchUri || '');
+  const [isBrowsingExe, setIsBrowsingExe] = useState<boolean>(false);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState<boolean>(false);
+  const [timeStr, setTimeStr] = useState<string>('');
+
+  // In-app destructive confirmation (replaces window.confirm, which is not
+  // dismissible by gamepad and breaks the console chrome-less interaction model).
+  type ConfirmAction = { mode: 'hide' | 'remove'; gameId: string; title: string };
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null);
+  const confirmActionRef = React.useRef<ConfirmAction | null>(null);
+  React.useEffect(() => {
+    confirmActionRef.current = confirmAction;
+  }, [confirmAction]);
+
+  // Editable metadata form state
+  const [editTitle, setEditTitle] = useState<string>(game?.title || '');
+  const [editDeveloper, setEditDeveloper] = useState<string>(game?.developer || '');
+  const [editPublisher, setEditPublisher] = useState<string>(game?.publisher || '');
+  const [editReleaseDate, setEditReleaseDate] = useState<string>(game?.releaseDate || '');
+  const [editRating, setEditRating] = useState<string>(game?.rating !== undefined ? String(game.rating) : '');
+  const [editGenres, setEditGenres] = useState<string>(game?.genres?.join(', ') || '');
+  const [editSummary, setEditSummary] = useState<string>(game?.summary || '');
+  const [metadataSaveMsg, setMetadataSaveMsg] = useState<string>('');
+
+  useEffect(() => {
+    const updateTime = () => {
+      const d = new Date();
+      setTimeStr(d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    };
+    updateTime();
+    const interval = setInterval(updateTime, 10000);
+    return () => clearInterval(interval);
+  }, []);
+
+  const steamGridDb = useMemo(
+    () =>
+      new SteamGridDbService(steamGridDbKey, {
+        rawgKey: metadataSettings?.rawgApiKey,
+        igdbClientId: metadataSettings?.igdbClientId,
+        igdbClientSecret: metadataSettings?.igdbClientSecret,
+        theGamesDbKey: metadataSettings?.theGamesDbApiKey,
+      }),
+    [steamGridDbKey, metadataSettings]
+  );
+
+  const modalBodyRef = React.useRef<HTMLDivElement>(null);
+  const focusedCoverElRef = React.useRef<HTMLDivElement | null>(null);
+  const prevOpenGameRef = React.useRef<string | null>(null);
+  const prevSyncedGameIdRef = React.useRef<string | null>(null);
+  const gameRef = React.useRef<Game | null>(game);
+  const overviewFocusIdxRef = React.useRef(overviewFocusIdx);
+  const coverFocusAreaRef = React.useRef(coverFocusArea);
+  const fetchGenRef = React.useRef(0);
+  const manualEditsRef = React.useRef({
+    editTitle,
+    editDeveloper,
+    editPublisher,
+    editReleaseDate,
+    editRating,
+    editGenres,
+    editSummary,
+  });
+
+  useEffect(() => {
+    manualEditsRef.current = {
+      editTitle,
+      editDeveloper,
+      editPublisher,
+      editReleaseDate,
+      editRating,
+      editGenres,
+      editSummary,
+    };
+  }, [editTitle, editDeveloper, editPublisher, editReleaseDate, editRating, editGenres, editSummary]);
+
+  // Auto-scroll the focused cover card into view when navigating via controller
+  useEffect(() => {
+    if (activeTab === 'covers' && coverFocusArea === 'grid' && focusedCoverElRef.current) {
+      focusedCoverElRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } else if (activeTab === 'covers' && coverFocusArea === 'tabs' && modalBodyRef.current) {
+      modalBodyRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [focusedCoverIndex, artworkSubTab, activeTab, coverFocusArea]);
+
+  useEffect(() => {
+    overviewFocusIdxRef.current = overviewFocusIdx;
+  }, [overviewFocusIdx]);
+
+  useEffect(() => {
+    coverFocusAreaRef.current = coverFocusArea;
+  }, [coverFocusArea]);
+
+  useEffect(() => {
+    gameRef.current = game;
+    if (game && prevSyncedGameIdRef.current !== game.id) {
+      prevSyncedGameIdRef.current = game.id;
+      setCustomExePath(game.executablePath || '');
+      setCustomLaunchUri(game.launchUri || '');
+      setEditTitle(game.title || '');
+      setSearchTitle(game.title || '');
+      setEditDeveloper(game.developer || '');
+      setEditPublisher(game.publisher || '');
+      setEditReleaseDate(game.releaseDate || '');
+      setEditRating(game.rating !== undefined ? String(game.rating) : '');
+      setEditGenres(game.genres?.join(', ') || '');
+      setEditSummary(game.summary || '');
+      setMetadataSaveMsg('');
+    }
+  }, [game]);
+
+  useEffect(() => {
+    if (isOpen && game) {
+      const gameKey = game.id;
+      if (prevOpenGameRef.current !== gameKey) {
+        setSearchTitle(game.title);
+        setEditTitle(game.title);
+        setShowCustomUrlInput(false);
+        setCustomCoverInput('');
+        setCustomExePath(game.executablePath || '');
+        setCustomLaunchUri(game.launchUri || '');
+        setSaveSuccessMsg(false);
+        setFetchedGrids([]);
+        setFetchedHeroes([]);
+        setFetchedLogos([]);
+        setMetadataCandidates([]);
+        setStatusMsg('');
+        prevOpenGameRef.current = gameKey;
+        fetchGenRef.current += 1;
+        fetchCovers(game.title, game);
+      } else if ((activeTab === 'covers' || activeTab === 'metadata') && fetchedGrids.length === 0 && fetchedHeroes.length === 0 && fetchedLogos.length === 0 && metadataCandidates.length === 0) {
+        fetchCovers(editTitle || searchTitle || game.title, game);
+      }
+    }
+    if (!isOpen) {
+      prevOpenGameRef.current = null;
+      prevSyncedGameIdRef.current = null;
+      fetchGenRef.current += 1;
+    }
+  }, [isOpen, game?.id, activeTab]);
+
+
+  const activeTabRef = React.useRef(activeTab);
+  const artworkSubTabRef = React.useRef(artworkSubTab);
+  const focusedCoverIndexRef = React.useRef(focusedCoverIndex);
+  const fetchedGridsRef = React.useRef(fetchedGrids);
+  const fetchedHeroesRef = React.useRef(fetchedHeroes);
+  const fetchedLogosRef = React.useRef(fetchedLogos);
+  const detailActionsRef = React.useRef({ onLaunch, onToggleFavorite, onClose, onUpdateGame, onHideGame });
+
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+    artworkSubTabRef.current = artworkSubTab;
+    focusedCoverIndexRef.current = focusedCoverIndex;
+    fetchedGridsRef.current = fetchedGrids;
+    fetchedHeroesRef.current = fetchedHeroes;
+    fetchedLogosRef.current = fetchedLogos;
+    detailActionsRef.current = { onLaunch, onToggleFavorite, onClose, onUpdateGame, onHideGame };
+  });
+
+  // Stable gamepad loop — must not restart when cover focus / asset lists change
+  useEffect(() => {
+    if (!isOpen) return;
+
+    let animId = 0;
+    let lastNav = 0;
+    let prevButtons: boolean[] = [];
+
+    const currentAssets = () => {
+      const sub = artworkSubTabRef.current;
+      if (sub === 'heroes') return fetchedHeroesRef.current;
+      if (sub === 'logos') return fetchedLogosRef.current;
+      return fetchedGridsRef.current;
+    };
+
+    const applyFocusedArtwork = (url: string) => {
+      const latest = gameRef.current;
+      if (!latest) return;
+      const sub = artworkSubTabRef.current;
+      let updated = latest;
+      if (sub === 'covers') updated = { ...latest, coverUrl: url };
+      else if (sub === 'heroes') updated = { ...latest, heroUrl: url };
+      else updated = { ...latest, logoUrl: url };
+      gameRef.current = updated;
+      detailActionsRef.current.onUpdateGame(updated);
+    };
+
+    const poll = () => {
+      const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+      const gp = gamepads.find((g) => g && g.connected);
+      const now = Date.now();
+      const g = gameRef.current;
+
+      if (!isAppInputActive()) {
+        if (gp) prevButtons = gp.buttons.map(() => true);
+        lastNav = now;
+        animId = requestAnimationFrame(poll);
+        return;
+      }
+
+      if (gp && g) {
+        // Confirmation card is open: it consumes A / B and blocks everything else
+        if (confirmActionRef.current) {
+          const bAConf = gp.buttons[0]?.pressed;
+          const bBConf = gp.buttons[1]?.pressed;
+          if (bAConf && !prevButtons[0]) {
+            soundEngine.playSelect();
+            performConfirmedHide();
+          } else if (bBConf && !prevButtons[1]) {
+            cancelConfirmedHide();
+          }
+          prevButtons = gp.buttons.map((b) => b.pressed);
+          animId = requestAnimationFrame(poll);
+          return;
+        }
+
+        const dUp = gp.buttons[12]?.pressed || gp.axes[1] < -0.5;
+        const dDown = gp.buttons[13]?.pressed || gp.axes[1] > 0.5;
+        const dLeft = gp.buttons[14]?.pressed || gp.axes[0] < -0.5;
+        const dRight = gp.buttons[15]?.pressed || gp.axes[0] > 0.5;
+        const bA = gp.buttons[0]?.pressed;
+        const bB = gp.buttons[1]?.pressed;
+        const bX = gp.buttons[2]?.pressed;
+        const bY = gp.buttons[3]?.pressed;
+        const bLB = gp.buttons[4]?.pressed;
+        const bRB = gp.buttons[5]?.pressed;
+        const bLT = gp.buttons[6]?.pressed || (gp.buttons[6]?.value !== undefined && gp.buttons[6].value > 0.4);
+        const bRT = gp.buttons[7]?.pressed || (gp.buttons[7]?.value !== undefined && gp.buttons[7].value > 0.4);
+
+        const tab = activeTabRef.current;
+        const assets = currentAssets();
+        const coverIdx = focusedCoverIndexRef.current;
+
+        // Smooth Analog Stick Scrolling for Modal Content
+        if (modalBodyRef.current) {
+          const rStickY = gp.axes[3] !== undefined ? gp.axes[3] : 0;
+          if (Math.abs(rStickY) > 0.15) {
+            modalBodyRef.current.scrollTop += rStickY * 16;
+          }
+          if (tab !== 'covers') {
+            const lStickY = gp.axes[1] !== undefined ? gp.axes[1] : 0;
+            if (Math.abs(lStickY) > 0.45) {
+              modalBodyRef.current.scrollTop += lStickY * 12;
+            }
+          }
+        }
+
+        if (now - lastNav > 200) {
+          const tabs: ('overview' | 'covers' | 'metadata' | 'launch')[] = ['overview', 'covers', 'metadata', 'launch'];
+          if (bLB) {
+            const cur = tabs.indexOf(tab);
+            setActiveTab(tabs[Math.max(0, cur - 1)]);
+            soundEngine.playNavMove();
+            lastNav = now;
+          } else if (bRB) {
+            const cur = tabs.indexOf(tab);
+            setActiveTab(tabs[Math.min(tabs.length - 1, cur + 1)]);
+            soundEngine.playNavMove();
+            lastNav = now;
+          } else if (tab === 'covers' && (bLT || bRT)) {
+
+            // Handheld Trigger Quick-Switch: LT (previous sub-tab) / RT (next sub-tab)
+            const subTabs: ('covers' | 'heroes' | 'logos')[] = ['covers', 'heroes', 'logos'];
+            const curSub = subTabs.indexOf(artworkSubTabRef.current);
+            const nextSub = bLT
+              ? subTabs[(curSub - 1 + subTabs.length) % subTabs.length]
+              : subTabs[(curSub + 1) % subTabs.length];
+            setArtworkSubTab(nextSub);
+            setFocusedCoverIndex(0);
+            soundEngine.playNavMove();
+            lastNav = now;
+          } else if (tab === 'overview') {
+            if (dUp || dLeft) {
+              setOverviewFocusIdx((prev) => Math.max(0, prev - 1));
+              soundEngine.playNavMove();
+              lastNav = now;
+            } else if (dDown || dRight) {
+              setOverviewFocusIdx((prev) => Math.min(4, prev + 1));
+              soundEngine.playNavMove();
+              lastNav = now;
+            }
+          } else if (tab === 'covers') {
+            if (coverFocusAreaRef.current === 'tabs') {
+              // Navigating horizontally across Vertical, Hero, and Logo sub-tabs
+              if (dLeft) {
+                const subTabs: ('covers' | 'heroes' | 'logos')[] = ['covers', 'heroes', 'logos'];
+                const curSub = subTabs.indexOf(artworkSubTabRef.current);
+                const nextSub = subTabs[(curSub - 1 + subTabs.length) % subTabs.length];
+                setArtworkSubTab(nextSub);
+                setFocusedCoverIndex(0);
+                soundEngine.playNavMove();
+                lastNav = now;
+              } else if (dRight) {
+                const subTabs: ('covers' | 'heroes' | 'logos')[] = ['covers', 'heroes', 'logos'];
+                const curSub = subTabs.indexOf(artworkSubTabRef.current);
+                const nextSub = subTabs[(curSub + 1) % subTabs.length];
+                setArtworkSubTab(nextSub);
+                setFocusedCoverIndex(0);
+                soundEngine.playNavMove();
+                lastNav = now;
+              } else if (dDown) {
+                if (assets.length > 0) {
+                  setCoverFocusArea('grid');
+                  setFocusedCoverIndex(0);
+                  soundEngine.playNavMove();
+                  lastNav = now;
+                }
+              }
+            } else if (assets.length > 0) {
+              // Navigating inside the artwork grid
+              const cols = artworkSubTabRef.current === 'heroes' ? 2 : artworkSubTabRef.current === 'logos' ? 3 : 4;
+              if (dLeft) {
+                setFocusedCoverIndex((prev) => Math.max(0, prev - 1));
+                soundEngine.playNavMove();
+                lastNav = now;
+              } else if (dRight) {
+                setFocusedCoverIndex((prev) => Math.min(assets.length - 1, prev + 1));
+                soundEngine.playNavMove();
+                lastNav = now;
+              } else if (dUp) {
+                const cur = focusedCoverIndexRef.current;
+                if (cur < cols) {
+                  // Move up from top row into the sub-tabs header!
+                  setCoverFocusArea('tabs');
+                  soundEngine.playNavMove();
+                  lastNav = now;
+                } else {
+                  setFocusedCoverIndex((prev) => Math.max(0, prev - cols));
+                  soundEngine.playNavMove();
+                  lastNav = now;
+                }
+              } else if (dDown) {
+                setFocusedCoverIndex((prev) => Math.min(assets.length - 1, prev + cols));
+                soundEngine.playNavMove();
+                lastNav = now;
+              }
+            }
+          }
+        }
+
+        if (bA && !prevButtons[0]) {
+          if (tab === 'overview') {
+            if (overviewFocusIdxRef.current === 0) {
+              detailActionsRef.current.onLaunch(g);
+            } else if (overviewFocusIdxRef.current === 1) {
+              detailActionsRef.current.onToggleFavorite(g.id);
+            } else if (overviewFocusIdxRef.current === 2) {
+              setActiveTab('covers');
+            } else if (overviewFocusIdxRef.current === 3) {
+              soundEngine.playSelect();
+              fetchCovers(g.title, g);
+            } else if (overviewFocusIdxRef.current === 4) {
+              requestHideConfirm(g);
+            }
+          } else if (tab === 'covers') {
+            if (coverFocusAreaRef.current === 'tabs') {
+              if (assets.length > 0) {
+                setCoverFocusArea('grid');
+                setFocusedCoverIndex(0);
+                soundEngine.playSelect();
+              }
+            } else if (assets[coverIdx]) {
+              applyFocusedArtwork(assets[coverIdx].url);
+            }
+          } else {
+            detailActionsRef.current.onLaunch(g);
+          }
+        }
+
+        if (bX && !prevButtons[2]) {
+          if (tab === 'covers') {
+            // X button cycles between covers, heroes, and logos
+            const subTabs: ('covers' | 'heroes' | 'logos')[] = ['covers', 'heroes', 'logos'];
+            const curSub = subTabs.indexOf(artworkSubTabRef.current);
+            const nextSub = subTabs[(curSub + 1) % subTabs.length];
+            setArtworkSubTab(nextSub);
+            setFocusedCoverIndex(0);
+            soundEngine.playNavMove();
+          } else if (tab === 'overview') {
+            soundEngine.playSelect();
+            fetchCovers(g.title, g);
+          }
+        }
+
+        if (bY && !prevButtons[3]) {
+          detailActionsRef.current.onToggleFavorite(g.id);
+        }
+
+        if (bB && !prevButtons[1]) {
+          detailActionsRef.current.onClose();
+        }
+
+        prevButtons = gp.buttons.map((b) => b.pressed);
+      }
+
+      animId = requestAnimationFrame(poll);
+    };
+
+    animId = requestAnimationFrame(poll);
+    return () => cancelAnimationFrame(animId);
+  }, [isOpen]);
+
+  function isBlankMeta(val?: string): boolean {
+    if (!val) return true;
+    const trimmed = val.trim();
+    return !trimmed || /^(unknown|not specified|fetching\.\.\.)$/i.test(trimmed);
+  }
+
+  /** Route every hide/remove request through the in-app confirm. */
+  function requestHideConfirm(target: Game): void {
+    const isManual = target.source === 'sideload' || target.id.startsWith('manual_');
+    setConfirmAction({
+      mode: isManual ? 'remove' : 'hide',
+      gameId: target.id,
+      title: target.title,
+    });
+  }
+
+  function performConfirmedHide(): void {
+    const conf = confirmActionRef.current || confirmAction;
+    if (!conf) return;
+    setConfirmAction(null);
+    detailActionsRef.current.onHideGame(conf.gameId);
+    detailActionsRef.current.onClose();
+  }
+
+  function cancelConfirmedHide(): void {
+    soundEngine.playBack();
+    setConfirmAction(null);
+  }
+
+  // Gamepad + keyboard inside the confirmation card
+  React.useEffect(() => {
+    if (!confirmAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelConfirmedHide();
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        soundEngine.playSelect();
+        performConfirmedHide();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirmAction]);
+
+  function commitManualEdits(base?: Game): Game | null {
+    const current = base || gameRef.current || game;
+    if (!current) return null;
+    const m = manualEditsRef.current;
+    const parsedGenres = m.editGenres
+      .split(',')
+      .map((g) => g.trim())
+      .filter(Boolean);
+    const parsedRating = m.editRating.trim() ? Number(m.editRating) : undefined;
+    const nextTitle = m.editTitle.trim() || current.title;
+    const nextDev = m.editDeveloper.trim() || current.developer;
+    const nextPub = m.editPublisher.trim() || current.publisher || (m.editDeveloper.trim() || undefined);
+
+    const committed: Game = {
+      ...current,
+      title: nextTitle,
+      developer: nextDev,
+      publisher: nextPub,
+      releaseDate: m.editReleaseDate.trim() || current.releaseDate,
+      rating: parsedRating !== undefined && !Number.isNaN(parsedRating) ? parsedRating : current.rating,
+      genres: parsedGenres.length > 0 ? parsedGenres : current.genres,
+      summary: m.editSummary.trim() || current.summary,
+    };
+    gameRef.current = committed;
+    return committed;
+  }
+
+  async function fetchCovers(customQuery?: string, baseGame?: Game) {
+    const committedBase = commitManualEdits(baseGame);
+    const source = committedBase || baseGame || gameRef.current || game;
+    if (!source) return;
+    const m = manualEditsRef.current;
+    const query = (customQuery || m.editTitle || searchTitle || source.title).trim();
+    if (!query) return;
+
+    const devHint = (m.editDeveloper || source.developer || '').trim();
+    const pubHint = (m.editPublisher || source.publisher || '').trim();
+
+    const requestId = ++fetchGenRef.current;
+    setIsLoadingCovers(true);
+    const hintSuffix = !isBlankMeta(devHint) ? ` (by ${devHint})` : !isBlankMeta(pubHint) ? ` (${pubHint})` : '';
+    setStatusMsg(`Searching Steam, GOG, Epic & Community art for "${query}"${hintSuffix}...`);
+    try {
+      const assets = await steamGridDb.searchFullAssetsMultiSource(query, {
+        developer: !isBlankMeta(devHint) ? devHint : undefined,
+        publisher: !isBlankMeta(pubHint) ? pubHint : undefined,
+      });
+      // Ignore stale responses from older title searches
+      if (requestId !== fetchGenRef.current) return;
+
+      setFetchedGrids(assets.covers);
+      setFetchedHeroes(assets.heroes);
+      setFetchedLogos(assets.logos);
+      if (assets.candidates && assets.candidates.length > 0) {
+        setMetadataCandidates(assets.candidates);
+      } else {
+        setMetadataCandidates([]);
+      }
+
+      if (assets.metadata || assets.covers.length > 0 || assets.heroes.length > 0 || assets.logos.length > 0) {
+        const meta = assets.metadata;
+        const latest = gameRef.current && gameRef.current.id === source.id ? gameRef.current : source;
+        // Always keep the user's typed/renamed title — never adopt a store's sequel guess
+        const nextTitle = (customQuery || m.editTitle || latest.title || '').trim() || latest.title;
+        const metaFitsQuery = !meta?.title || isCloseTitleMatch(nextTitle, meta.title);
+
+        const namedCover = assets.covers.find((c) => c.name && isCloseTitleMatch(nextTitle, c.name));
+        const namedHero = assets.heroes.find((h) => h.name && isCloseTitleMatch(nextTitle, h.name));
+        const namedLogo = assets.logos.find((l) => l.name && isCloseTitleMatch(nextTitle, l.name));
+
+        // Preserve any non-empty manual fields the user has set, only auto-filling blank/missing fields
+        const userDev = !isBlankMeta(m.editDeveloper) ? m.editDeveloper.trim() : (!isBlankMeta(latest.developer) ? latest.developer : undefined);
+        const userPub = !isBlankMeta(m.editPublisher) ? m.editPublisher.trim() : (!isBlankMeta(latest.publisher) ? latest.publisher : undefined);
+        const userRel = !isBlankMeta(m.editReleaseDate) ? m.editReleaseDate.trim() : (!isBlankMeta(latest.releaseDate) ? latest.releaseDate : undefined);
+        const userSum = !isBlankMeta(m.editSummary) ? m.editSummary.trim() : (!isBlankMeta(latest.summary) ? latest.summary : undefined);
+
+        const resolvedDev = userDev || (metaFitsQuery ? meta?.developer : undefined);
+        const resolvedPub = userPub || (metaFitsQuery ? (meta?.publisher || meta?.developer) : undefined) || resolvedDev;
+        const resolvedRel = userRel || (metaFitsQuery ? meta?.releaseDate : undefined);
+        const resolvedSum = userSum || (metaFitsQuery ? meta?.summary : undefined);
+        const resolvedRating = latest.rating !== undefined ? latest.rating : (metaFitsQuery ? meta?.rating : undefined);
+        const resolvedRatingDesc = latest.ratingDesc || (metaFitsQuery ? meta?.ratingDesc : undefined);
+        const resolvedGenres = (latest.genres && latest.genres.length > 0)
+          ? latest.genres
+          : (metaFitsQuery && meta?.genres && meta.genres.length > 0 ? meta.genres : latest.genres);
+
+        const updatedGame: Game = {
+          ...latest,
+          title: nextTitle,
+          coverUrl: (metaFitsQuery ? meta?.coverUrl : undefined) || namedCover?.url || assets.covers[0]?.url || latest.coverUrl,
+          heroUrl: (metaFitsQuery ? meta?.heroUrl : undefined) || namedHero?.url || assets.heroes[0]?.url || latest.heroUrl,
+          logoUrl: (metaFitsQuery ? meta?.logoUrl : undefined) || namedLogo?.url || assets.logos[0]?.url || latest.logoUrl,
+          summary: resolvedSum,
+          developer: resolvedDev,
+          publisher: resolvedPub,
+          releaseDate: resolvedRel,
+          rating: resolvedRating,
+          ratingDesc: resolvedRatingDesc,
+          genres: resolvedGenres,
+        };
+        gameRef.current = updatedGame;
+        setSearchTitle(nextTitle);
+        setEditTitle(updatedGame.title);
+        if (isBlankMeta(m.editDeveloper) && updatedGame.developer) setEditDeveloper(updatedGame.developer);
+        if (isBlankMeta(m.editPublisher) && updatedGame.publisher) setEditPublisher(updatedGame.publisher);
+        if (isBlankMeta(m.editReleaseDate) && updatedGame.releaseDate) setEditReleaseDate(updatedGame.releaseDate);
+        if (!m.editRating.trim() && updatedGame.rating !== undefined) setEditRating(String(updatedGame.rating));
+        if (!m.editGenres.trim() && updatedGame.genres && updatedGame.genres.length > 0) setEditGenres(updatedGame.genres.join(', '));
+        if (isBlankMeta(m.editSummary) && updatedGame.summary) setEditSummary(updatedGame.summary);
+
+        onUpdateGame(updatedGame);
+        setStatusMsg(
+          metaFitsQuery
+            ? `Synced store profiles & artwork for "${nextTitle}"${hintSuffix}.`
+            : `Found artwork for "${query}". Title kept as typed — pick a cover or store profile if needed.`,
+        );
+      } else {
+        setStatusMsg(`No artwork found for "${query}". Try adjusting the title or studio in Metadata.`);
+      }
+    } catch (e) {
+      if (requestId === fetchGenRef.current) {
+        setStatusMsg('Failed to query artwork databases.');
+      }
+    } finally {
+      if (requestId === fetchGenRef.current) {
+        setIsLoadingCovers(false);
+      }
+    }
+  }
+
+  const handleApplyCandidate = (cand: ScrapedGameMetadata) => {
+    if (!game) return;
+    const current = gameRef.current || game;
+    const newTitle = cand.title || editTitle.trim() || current.title;
+    const newDev = cand.developer || current.developer;
+    const newPub = cand.publisher || cand.developer || current.publisher;
+    const newRel = cand.releaseDate || current.releaseDate;
+    const newGenres = cand.genres && cand.genres.length > 0 ? cand.genres : current.genres;
+    const newSummary = cand.summary || current.summary;
+    const newRating = cand.rating !== undefined ? cand.rating : current.rating;
+    const newRatingDesc = cand.ratingDesc || current.ratingDesc;
+
+    setEditTitle(newTitle);
+    setSearchTitle(newTitle);
+    setEditDeveloper(newDev || '');
+    setEditPublisher(newPub || '');
+    setEditReleaseDate(newRel || '');
+    setEditRating(newRating !== undefined ? String(newRating) : '');
+    setEditGenres(newGenres?.join(', ') || '');
+    setEditSummary(newSummary || '');
+
+    const updatedGame: Game = {
+      ...current,
+      title: newTitle,
+      developer: newDev,
+      publisher: newPub,
+      releaseDate: newRel,
+      genres: newGenres,
+      summary: newSummary,
+      rating: newRating,
+      ratingDesc: newRatingDesc,
+      coverUrl: cand.coverUrl || current.coverUrl,
+      heroUrl: cand.heroUrl || current.heroUrl,
+      logoUrl: cand.logoUrl || current.logoUrl,
+    };
+    gameRef.current = updatedGame;
+    onUpdateGame(updatedGame);
+    soundEngine.playSelect();
+    setMetadataSaveMsg(`Applied ${cand.provider || 'selected'} metadata profile to ${newTitle}.`);
+    setTimeout(() => setMetadataSaveMsg(''), 4500);
+  };
+
+  const handleSaveManualMetadata = () => {
+    if (!game) return;
+    const current = gameRef.current || game;
+    const parsedGenres = editGenres
+      .split(',')
+      .map((g) => g.trim())
+      .filter(Boolean);
+    const parsedRating = editRating.trim() ? Number(editRating) : undefined;
+    const nextTitle = editTitle.trim() || current.title;
+    const nextDev = editDeveloper.trim() || undefined;
+    const nextPub = editPublisher.trim() || (editDeveloper.trim() || undefined);
+
+    const updatedGame: Game = {
+      ...current,
+      title: nextTitle,
+      developer: nextDev,
+      publisher: nextPub,
+      releaseDate: editReleaseDate.trim() || undefined,
+      rating: parsedRating,
+      genres: parsedGenres.length > 0 ? parsedGenres : undefined,
+      summary: editSummary.trim() || undefined,
+    };
+    manualEditsRef.current = {
+      editTitle: nextTitle,
+      editDeveloper: nextDev || '',
+      editPublisher: nextPub || '',
+      editReleaseDate: editReleaseDate.trim(),
+      editRating: editRating.trim(),
+      editGenres: parsedGenres.join(', '),
+      editSummary: editSummary.trim(),
+    };
+    setSearchTitle(nextTitle);
+    setEditTitle(nextTitle);
+    gameRef.current = updatedGame;
+    onUpdateGame(updatedGame);
+    soundEngine.playSelect();
+    setMetadataSaveMsg(`Saved metadata and searching stores for "${nextTitle}"${nextDev ? ` (${nextDev})` : ''}...`);
+    fetchCovers(nextTitle, updatedGame);
+    setTimeout(() => setMetadataSaveMsg(''), 4500);
+  };
+
+  const handleRenameAndSearch = (overrideTitle?: string) => {
+    const raw = typeof overrideTitle === 'string' ? overrideTitle : (searchTitle || editTitle);
+    const cleanTitle = raw.trim();
+    if (!cleanTitle || !game) return;
+    setSearchTitle(cleanTitle);
+    setEditTitle(cleanTitle);
+    manualEditsRef.current = {
+      ...manualEditsRef.current,
+      editTitle: cleanTitle,
+    };
+    fetchGenRef.current += 1;
+    setFetchedGrids([]);
+    setFetchedHeroes([]);
+    setFetchedLogos([]);
+    const committed = commitManualEdits({ ...(gameRef.current || game), title: cleanTitle });
+    if (committed) {
+      onUpdateGame(committed);
+      fetchCovers(cleanTitle, committed);
+    }
+  };
+
+  const applyArtwork = (url: string) => {
+    const latest = gameRef.current || game;
+    if (!latest) return;
+    let updated: Game = latest;
+    if (artworkSubTab === 'covers') {
+      updated = { ...latest, coverUrl: url };
+      setStatusMsg('Vertical box art updated.');
+    } else if (artworkSubTab === 'heroes') {
+      updated = { ...latest, heroUrl: url };
+      setStatusMsg('Hero banner updated.');
+    } else if (artworkSubTab === 'logos') {
+      updated = { ...latest, logoUrl: url };
+      setStatusMsg('Game logo updated.');
+    }
+    gameRef.current = updated;
+    onUpdateGame(updated);
+  };
+
+  const handleApplyCustomUrl = () => {
+    const cleanUrl = customCoverInput.trim();
+    if (!cleanUrl) return;
+    applyArtwork(cleanUrl);
+  };
+
+  const handleBrowseExe = async () => {
+    setIsBrowsingExe(true);
+    try {
+      const res = await fetch('/api/browse-file', { method: 'POST' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && data.path) {
+          setCustomExePath(data.path);
+          if (!customLaunchUri || customLaunchUri === game?.executablePath) {
+            setCustomLaunchUri(data.path);
+          }
+        }
+      }
+    } catch (e) {
+      console.error('Failed to browse executable', e);
+    } finally {
+      setIsBrowsingExe(false);
+    }
+  };
+
+  const handleSaveLaunchTarget = () => {
+    if (!game) return;
+    const cleanExe = customExePath.trim() || undefined;
+    const cleanUri = customLaunchUri.trim() || cleanExe || game.launchUri;
+    const updated: Game = {
+      ...game,
+      executablePath: cleanExe,
+      launchUri: cleanUri,
+    };
+    gameRef.current = updated;
+    onUpdateGame(updated);
+    setSaveSuccessMsg(true);
+    soundEngine.playSelect();
+    setTimeout(() => setSaveSuccessMsg(false), 3000);
+  };
+
+  if (!isOpen || !game) return null;
+
+  const hours = Math.floor((game.playTimeMinutes || 0) / 60);
+  const minutes = (game.playTimeMinutes || 0) % 60;
+  const timeFormatted = (game.playTimeMinutes || 0) > 0
+    ? (hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`)
+    : 'Unplayed';
+
+  const sourceLabels: Record<string, string> = {
+    steam: 'Steam',
+    epic: 'Epic Games',
+    xbox: 'Game Pass',
+    gog: 'GOG Galaxy',
+    emulator: game.emulatorName || 'Emulation',
+    sideload: 'Local Executable',
+  };
+
+  const summaryText = game.summary?.trim()
+    || (game.developer && game.developer !== 'Unknown' ? `Developed by ${game.developer}.` : null)
+    || (game.executablePath ? `Installed locally at ${game.executablePath}` : 'Installed and ready to launch.');
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-[#08090c] text-white select-none overflow-hidden animate-launch-fade">
+      {/* Dynamic Ambient Hero Art Stage Background */}
+      {game && (game.heroUrl || game.coverUrl) && (
+        <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
+          <div
+            className="absolute inset-0 bg-cover bg-center opacity-25 filter blur-2xl scale-105"
+            style={{ backgroundImage: `url(${game.heroUrl || game.coverUrl})` }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#08090c] via-[#08090c]/85 to-[#08090c]/65" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#08090c]/95 via-[#08090c]/75 to-transparent w-3/4" />
+        </div>
+      )}
+
+      {/* Top Navigation Header */}
+      <header className="h-[52px] px-4 md:px-6 flex items-center justify-between gap-3 z-30 bg-[#08090c]/95 backdrop-blur-2xl border-b border-white/[0.06] shrink-0 w-full max-w-full overflow-hidden">
+        <div className="flex items-center gap-3 flex-1 min-w-0 overflow-hidden">
+          <button
+            onClick={() => {
+              soundEngine.playBack();
+              onClose();
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-white/80 hover:text-white transition-all cursor-pointer shrink-0"
+            title="Back to Library (B button)"
+          >
+            <ControllerBadge button="B" size="sm" />
+            <span>Back</span>
+          </button>
+
+          <span className="font-display font-semibold text-sm text-white/90 truncate max-w-[160px] sm:max-w-xs shrink-0 hidden sm:inline">
+            {game.title}
+          </span>
+
+          <div className="w-[1px] h-4 bg-white/[0.08] shrink-0 hidden sm:block mx-1" />
+
+          {/* Category Tabs */}
+          <div className="flex items-center gap-2 flex-1 min-w-0">
+            <ControllerBadge button="LB" size="sm" className="hidden sm:inline-flex shrink-0 opacity-50" />
+
+            <nav className="flex items-center gap-1.5 flex-1 min-w-0 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
+              <button
+                onClick={() => setActiveTab('overview')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'overview'
+                    ? 'text-white font-semibold bg-white/[0.08]'
+                    : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04]'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Overview</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('covers')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'covers'
+                    ? 'text-white font-semibold bg-white/[0.08]'
+                    : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04]'
+                }`}
+              >
+                <Image className="w-3.5 h-3.5" />
+                <span>Artwork & Covers</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('metadata')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'metadata'
+                    ? 'text-white font-semibold bg-white/[0.08]'
+                    : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04]'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Metadata</span>
+              </button>
+              <button
+                onClick={() => setActiveTab('launch')}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer ${
+                  activeTab === 'launch'
+                    ? 'text-white font-semibold bg-white/[0.08]'
+                    : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04]'
+                }`}
+              >
+                <Terminal className="w-3.5 h-3.5" />
+                <span>Launch Target</span>
+              </button>
+            </nav>
+
+            <ControllerBadge button="RB" size="sm" className="hidden sm:inline-flex shrink-0 opacity-50" />
+          </div>
+        </div>
+
+        {/* Right: Telemetry & Close */}
+        <div className="flex items-center gap-3 shrink-0 text-xs">
+          {hardware?.hasBattery !== false && (
+            <div className="flex items-center gap-1.5 font-mono font-medium text-white/80">
+              {hardware?.isCharging ? (
+                <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Battery className="w-3.5 h-3.5 text-white/50" />
+              )}
+              <span>{hardware?.batteryPercent ?? 100}%</span>
+            </div>
+          )}
+
+          <div className="w-[1px] h-4 bg-white/[0.08] hidden sm:block" />
+
+          <div className="text-xs font-medium text-white/75 font-mono hidden sm:block">
+            {timeStr}
+          </div>
+
+          <button
+            onClick={() => {
+              soundEngine.playBack();
+              onClose();
+            }}
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-white/55 hover:text-white hover:bg-white/[0.08] active:scale-95 transition-all cursor-pointer"
+            title="Close (Esc)"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content Area */}
+      <main
+        ref={modalBodyRef}
+        className="flex-1 px-4 md:px-8 py-5 overflow-y-auto overflow-x-hidden scroll-smooth flex flex-col justify-start min-h-0 relative z-10"
+        style={{ scrollbarWidth: 'none' }}
+      >
+        {activeTab === 'overview' && (
+          <div className="w-full max-w-6xl mx-auto flex flex-col md:flex-row gap-6 md:gap-8 items-start my-auto">
+            {/* Left Column: Vertical Cover Poster & Action Controls */}
+            <div className="w-[180px] sm:w-[200px] md:w-[215px] shrink-0 flex flex-col gap-3 mx-auto md:mx-0">
+              <div className="w-full aspect-[2/3] rounded-xl overflow-hidden border border-white/[0.1] shadow-2xl bg-[#0c0e14] relative group">
+                {game.coverUrl ? (
+                  <img
+                    key={game.coverUrl}
+                    src={game.coverUrl}
+                    alt={game.title}
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-white/40 text-xs p-4 text-center">
+                    No cover art
+                  </div>
+                )}
+              </div>
+
+              {/* Primary Play Action Button */}
+              <button
+                onClick={() => {
+                  soundEngine.playSelect();
+                  onLaunch(game);
+                }}
+                className={`console-btn-primary w-full py-2.5 px-4 text-[13px] flex items-center justify-center gap-2 rounded-xl transition-all cursor-pointer ${
+                  overviewFocusIdx === 0
+                    ? 'ring-2 ring-white shadow-2xl scale-[1.02]'
+                    : 'hover:scale-[1.01] active:scale-95'
+                }`}
+              >
+                <span className="font-semibold">Play game</span>
+              </button>
+
+              {/* Secondary Controls Bar */}
+              <div className="grid grid-cols-4 gap-1.5 w-full">
+                <button
+                  onClick={() => onToggleFavorite(game.id)}
+                  className={`h-8 rounded-lg flex items-center justify-center border transition-all cursor-pointer ${
+                    overviewFocusIdx === 1 ? 'ring-2 ring-white' : ''
+                  } ${
+                    game.isFavorite
+                      ? 'bg-rose-500/20 border-rose-500/40 text-rose-400'
+                      : 'bg-white/[0.04] border-white/[0.08] text-white/65 hover:text-white hover:bg-white/[0.08]'
+                  }`}
+                  title="Favorite"
+                >
+                  <Heart className={`w-3.5 h-3.5 ${game.isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+                </button>
+
+                <button
+                  onClick={() => setActiveTab('covers')}
+                  className={`h-8 rounded-lg flex items-center justify-center bg-white/[0.04] border border-white/[0.08] text-white/70 hover:text-white hover:bg-white/[0.08] transition-all cursor-pointer ${
+                    overviewFocusIdx === 2 ? 'ring-2 ring-white' : ''
+                  }`}
+                  title="Change Artwork & Covers"
+                >
+                  <Image className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    fetchCovers(game.title, game);
+                  }}
+                  disabled={isLoadingCovers}
+                  className={`h-8 rounded-lg flex items-center justify-center bg-white/[0.04] border border-white/[0.08] text-white/70 hover:text-white hover:bg-white/[0.08] transition-all cursor-pointer ${
+                    overviewFocusIdx === 3 ? 'ring-2 ring-white' : ''
+                  }`}
+                  title="Sync metadata & artwork"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCovers ? 'animate-spin text-amber-400' : ''}`} />
+                </button>
+
+                <button
+                  onClick={() => requestHideConfirm(game)}
+                  className={`h-8 rounded-lg flex items-center justify-center border border-rose-500/25 text-rose-400 hover:bg-rose-500/15 transition-all cursor-pointer ${
+                    overviewFocusIdx === 4 ? 'ring-2 ring-rose-500' : ''
+                  }`}
+                  title={game.source === 'sideload' || game.id.startsWith('manual_') ? 'Remove from library' : 'Hide from library'}
+                >
+                  {game.source === 'sideload' || game.id.startsWith('manual_') ? (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <EyeOff className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+
+              {statusMsg && (
+                <div className="w-full text-[11px] text-white/75 bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 flex items-center gap-2">
+                  {isLoadingCovers ? (
+                    <RefreshCw className="w-3 h-3 text-amber-400 animate-spin shrink-0" />
+                  ) : (
+                    <Check className="w-3 h-3 text-emerald-400 shrink-0" />
+                  )}
+                  <span className="truncate">{statusMsg}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Right Column: Game Details & Attribution */}
+            <div className="flex-1 min-w-0 flex flex-col justify-between py-1 gap-5 self-stretch">
+              <div className="space-y-3">
+                {/* Game Logo or Title */}
+                <div className="flex items-center min-h-[40px]">
+                  {game.logoUrl ? (
+                    <img
+                      key={game.logoUrl}
+                      src={game.logoUrl}
+                      alt={game.title}
+                      className="max-h-12 md:max-h-14 max-w-[280px] sm:max-w-md object-contain drop-shadow"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
+                  ) : (
+                    <h1 className="font-display text-xl sm:text-2xl md:text-3xl font-bold tracking-tight text-white leading-tight">
+                      {game.title}
+                    </h1>
+                  )}
+                </div>
+
+                {/* Metadata Badges */}
+                <div className="flex flex-wrap items-center gap-2 text-xs text-white/70">
+                  <span className="px-2.5 py-0.5 rounded-md bg-white/[0.08] text-white font-medium">
+                    {sourceLabels[game.source] || game.source}
+                  </span>
+                  <span className="px-2.5 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.07] font-mono">
+                    {timeFormatted}
+                  </span>
+                  {game.rating ? (
+                    <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-300 font-mono">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                      <span className="font-semibold">{game.rating}%</span>
+                      {game.ratingDesc && <span className="text-white/55 text-[11px] font-sans ml-0.5">({game.ratingDesc})</span>}
+                    </div>
+                  ) : null}
+                </div>
+
+                {/* Synopsis */}
+                <p className="text-xs sm:text-[13.5px] text-white/80 leading-relaxed max-w-3xl pt-1">
+                  {summaryText}
+                </p>
+              </div>
+
+              {/* Technical Specifications & Attribution */}
+              <div className="border-t border-white/[0.08] pt-4 space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                    <span className="text-[11px] text-white/45 block">Developer</span>
+                    <span className="text-white/95 font-medium text-xs mt-1 block truncate" title={game.developer}>
+                      {game.developer || (isLoadingCovers ? 'Fetching...' : 'Not specified')}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                    <span className="text-[11px] text-white/45 block">Publisher</span>
+                    <span className="text-white/95 font-medium text-xs mt-1 block truncate" title={game.publisher || game.developer}>
+                      {game.publisher || game.developer || (isLoadingCovers ? 'Fetching...' : 'Not specified')}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                    <span className="text-[11px] text-white/45 block">Release date</span>
+                    <span className="text-white/95 font-mono font-medium text-xs mt-1 block">
+                      {game.releaseDate || (isLoadingCovers ? 'Fetching...' : 'Not specified')}
+                    </span>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+                    <span className="text-[11px] text-white/45 block">Genres</span>
+                    <span className="text-white/95 font-medium text-xs mt-1 block truncate" title={game.genres?.join(', ')}>
+                      {game.genres && game.genres.length > 0 ? game.genres.join(', ') : 'Game'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Quick Links */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-white/40 text-[11px] block">Launch target</span>
+                      <span className="truncate text-white/75 font-mono text-[11px] block mt-0.5" title={game.executablePath || game.launchUri}>
+                        {game.executablePath || game.launchUri || 'System protocol'}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('launch')}
+                      className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-white/85 transition-colors shrink-0 cursor-pointer"
+                    >
+                      Configure
+                    </button>
+                  </div>
+
+                  <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <span className="text-white/40 text-[11px] block">Store metadata</span>
+                      <span className="truncate text-white/75 text-[11px] block mt-0.5">
+                        {metadataCandidates.length > 0
+                          ? `${metadataCandidates.length} store profile${metadataCandidates.length > 1 ? 's' : ''} matched`
+                          : 'Edit details or match store profile'}
+                      </span>
+                    </div>
+                    <button
+                      onClick={() => setActiveTab('metadata')}
+                      className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-white/85 transition-colors shrink-0 cursor-pointer"
+                    >
+                      Edit metadata
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'covers' && (
+          <div className="w-full max-w-6xl mx-auto space-y-4">
+            {/* Sticky Controls Header */}
+            <div className="sticky top-0 z-20 bg-[#08090c]/95 backdrop-blur-xl pt-1 pb-3 border-b border-white/[0.08] space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2 flex-1">
+                  <input
+                    type="text"
+                    value={searchTitle}
+                    onChange={(e) => {
+                      setSearchTitle(e.target.value);
+                      setEditTitle(e.target.value);
+                    }}
+                    placeholder="Enter game title to search artwork (e.g. Banishers: Ghosts of New Eden)..."
+                    className="flex-1 px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.1] text-white placeholder-white/35 text-xs font-medium focus:outline-none focus:border-white/35 select-text"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleRenameAndSearch();
+                    }}
+                  />
+                  <button
+                    onClick={() => handleRenameAndSearch()}
+                    disabled={isLoadingCovers}
+                    className="console-btn-primary py-2 px-3.5 text-xs shrink-0 flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCovers ? 'animate-spin' : ''}`} />
+                    <span>Search artwork</span>
+                  </button>
+                  <button
+                    onClick={() => setShowCustomUrlInput(!showCustomUrlInput)}
+                    className={`h-[34px] px-3 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+                      showCustomUrlInput || customCoverInput
+                        ? 'bg-white/15 border-white/30 text-white'
+                        : 'bg-white/[0.04] border-white/10 text-white/70 hover:text-white hover:bg-white/10'
+                    }`}
+                    title="Use direct image URL or local file path"
+                  >
+                    <LinkIcon className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Custom URL</span>
+                  </button>
+                </div>
+              </div>
+
+              {showCustomUrlInput && (
+                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={customCoverInput}
+                    onChange={(e) => setCustomCoverInput(e.target.value)}
+                    placeholder={`Paste direct ${artworkSubTab === 'covers' ? 'box art' : artworkSubTab === 'heroes' ? 'hero banner' : 'logo'} URL...`}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 text-white placeholder-white/35 text-xs font-medium focus:outline-none focus:border-white/40 select-text"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleApplyCustomUrl();
+                    }}
+                  />
+                  <button
+                    onClick={handleApplyCustomUrl}
+                    disabled={!customCoverInput.trim()}
+                    className="console-btn-secondary py-1.5 px-3 text-xs shrink-0 flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
+                  >
+                    <Image className="w-3.5 h-3.5" />
+                    <span>Apply</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Artwork Type Sub-Tabs */}
+              <div className="flex items-center justify-between gap-4 pt-1">
+                <div className="flex items-center gap-1.5 text-xs">
+                  <div className="hidden sm:flex items-center gap-1 text-white/40 mr-1" title="Previous Type (LT)">
+                    <ControllerBadge button="LT" size="sm" />
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      setArtworkSubTab('covers');
+                      setCoverFocusArea('grid');
+                      setFocusedCoverIndex(0);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                      artworkSubTab === 'covers'
+                        ? 'text-white bg-white/[0.1] font-semibold'
+                        : 'text-white/50 hover:text-white/80 hover:bg-white/[0.04]'
+                    } ${
+                      coverFocusArea === 'tabs' && artworkSubTab === 'covers'
+                        ? 'ring-2 ring-white'
+                        : ''
+                    }`}
+                  >
+                    <Image className="w-3.5 h-3.5" />
+                    <span>Box art ({fetchedGrids.length})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setArtworkSubTab('heroes');
+                      setCoverFocusArea('grid');
+                      setFocusedCoverIndex(0);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                      artworkSubTab === 'heroes'
+                        ? 'text-white bg-white/[0.1] font-semibold'
+                        : 'text-white/50 hover:text-white/80 hover:bg-white/[0.04]'
+                    } ${
+                      coverFocusArea === 'tabs' && artworkSubTab === 'heroes'
+                        ? 'ring-2 ring-white'
+                        : ''
+                    }`}
+                  >
+                    <span>Hero banners ({fetchedHeroes.length})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setArtworkSubTab('logos');
+                      setCoverFocusArea('grid');
+                      setFocusedCoverIndex(0);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                      artworkSubTab === 'logos'
+                        ? 'text-white bg-white/[0.1] font-semibold'
+                        : 'text-white/50 hover:text-white/80 hover:bg-white/[0.04]'
+                    } ${
+                      coverFocusArea === 'tabs' && artworkSubTab === 'logos'
+                        ? 'ring-2 ring-white'
+                        : ''
+                    }`}
+                  >
+                    <span>Game logos ({fetchedLogos.length})</span>
+                  </button>
+
+                  <div className="hidden sm:flex items-center gap-1 text-white/40 ml-1" title="Next Type (RT)">
+                    <ControllerBadge button="RT" size="sm" />
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-white/50 truncate max-w-[280px] text-right">
+                  {statusMsg}
+                </p>
+              </div>
+            </div>
+
+            {/* Vertical Covers Grid */}
+            {artworkSubTab === 'covers' && (
+              fetchedGrids.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                  {fetchedGrids.map((grid, index) => {
+                    const isSelected = game.coverUrl === grid.url;
+                    const isFocused = coverFocusArea === 'grid' && index === focusedCoverIndex;
+                    return (
+                      <div
+                        key={grid.id}
+                        ref={isFocused ? focusedCoverElRef : undefined}
+                        onClick={() => {
+                          setCoverFocusArea('grid');
+                          setFocusedCoverIndex(index);
+                          applyArtwork(grid.url);
+                        }}
+                        className={`relative aspect-[2/3] rounded-xl overflow-hidden border cursor-pointer group transition-all bg-[#0d1017] ${
+                          isFocused
+                            ? 'border-white ring-2 ring-white scale-[1.02] shadow-xl z-10'
+                            : isSelected
+                            ? 'border-rose-500 ring-2 ring-rose-500'
+                            : 'border-white/10 hover:border-white/30'
+                        }`}
+                      >
+                        <img
+                          src={grid.thumb || grid.url}
+                          alt="Cover candidate"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          onError={() => {
+                            setFetchedGrids((prev) => prev.filter((item) => item.id !== grid.id));
+                          }}
+                        />
+                        {isSelected && (
+                          <div className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-rose-600 flex items-center justify-center text-white shadow-md">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-12 text-center text-white/45 text-xs bg-white/[0.02] rounded-2xl border border-white/[0.06]">
+                  {isLoadingCovers ? 'Searching store and community artwork...' : 'No box art found. Enter a game title above and click "Search artwork".'}
+                </div>
+              )
+            )}
+
+            {/* Hero Banners Grid */}
+            {artworkSubTab === 'heroes' && (
+              fetchedHeroes.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {fetchedHeroes.map((hero, index) => {
+                    const isSelected = game.heroUrl === hero.url;
+                    const isFocused = coverFocusArea === 'grid' && index === focusedCoverIndex;
+                    return (
+                      <div
+                        key={hero.id}
+                        ref={isFocused ? focusedCoverElRef : undefined}
+                        onClick={() => {
+                          setCoverFocusArea('grid');
+                          setFocusedCoverIndex(index);
+                          applyArtwork(hero.url);
+                        }}
+                        className={`relative aspect-[16/9] rounded-xl overflow-hidden border cursor-pointer group transition-all bg-[#0d1017] ${
+                          isFocused
+                            ? 'border-white ring-2 ring-white scale-[1.02] shadow-xl z-10'
+                            : isSelected
+                            ? 'border-rose-500 ring-2 ring-rose-500'
+                            : 'border-white/10 hover:border-white/30'
+                        }`}
+                      >
+                        <img
+                          src={hero.thumb || hero.url}
+                          alt="Hero banner candidate"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          onError={() => {
+                            setFetchedHeroes((prev) => prev.filter((item) => item.id !== hero.id));
+                          }}
+                        />
+                        {isSelected && (
+                          <div className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-rose-600 flex items-center justify-center text-white shadow-md">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-12 text-center text-white/45 text-xs bg-white/[0.02] rounded-2xl border border-white/[0.06]">
+                  {isLoadingCovers ? 'Searching hero banners...' : 'No hero banners found. Enter the title above and click "Search artwork".'}
+                </div>
+              )
+            )}
+
+            {/* Logos Grid */}
+            {artworkSubTab === 'logos' && (
+              fetchedLogos.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
+                  {fetchedLogos.map((logo, index) => {
+                    const isSelected = game.logoUrl === logo.url;
+                    const isFocused = coverFocusArea === 'grid' && index === focusedCoverIndex;
+                    return (
+                      <div
+                        key={logo.id}
+                        ref={isFocused ? focusedCoverElRef : undefined}
+                        onClick={() => {
+                          setCoverFocusArea('grid');
+                          setFocusedCoverIndex(index);
+                          applyArtwork(logo.url);
+                        }}
+                        className={`relative aspect-[3/1] bg-[#0d1017] rounded-xl p-3 flex items-center justify-center border cursor-pointer group transition-all ${
+                          isFocused
+                            ? 'border-white ring-2 ring-white scale-[1.02] shadow-xl z-10'
+                            : isSelected
+                            ? 'border-rose-500 ring-2 ring-rose-500'
+                            : 'border-white/10 hover:border-white/30'
+                        }`}
+                      >
+                        <img
+                          src={logo.thumb || logo.url}
+                          alt="Logo candidate"
+                          className="max-h-full max-w-full object-contain filter drop-shadow-md group-hover:scale-105 transition-transform duration-300"
+                          onError={() => {
+                            setFetchedLogos((prev) => prev.filter((item) => item.id !== logo.id));
+                          }}
+                        />
+                        {isSelected && (
+                          <div className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-rose-600 flex items-center justify-center text-white shadow-md">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-12 text-center text-white/45 text-xs bg-white/[0.02] rounded-2xl border border-white/[0.06]">
+                  {isLoadingCovers ? 'Searching game logos...' : 'No transparent logos found. Enter the title above and click "Search artwork".'}
+                </div>
+              )
+            )}
+          </div>
+        )}
+
+        {activeTab === 'metadata' && (
+          <div className="w-full max-w-6xl mx-auto space-y-6 text-xs pb-12">
+            {metadataSaveMsg && (
+              <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs flex items-center gap-2.5 font-medium">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{metadataSaveMsg}</span>
+              </div>
+            )}
+
+            {/* SECTION 1: Store Metadata Profiles */}
+            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/[0.06]">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-sm font-semibold text-white">Store metadata profiles</h3>
+                    <span className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.08] text-[11px] text-white/75 font-medium">
+                      Query: "{(editTitle || searchTitle || game.title).trim()}"
+                      {editDeveloper.trim() && !isBlankMeta(editDeveloper) ? ` · ${editDeveloper.trim()}` : ''}
+                      {editPublisher.trim() && !isBlankMeta(editPublisher) && editPublisher.trim().toLowerCase() !== editDeveloper.trim().toLowerCase()
+                        ? ` · ${editPublisher.trim()}`
+                        : ''}
+                    </span>
+                  </div>
+                  <p className="text-xs text-white/50 mt-0.5">
+                    Select a profile from Steam, GOG, Epic Games, or RAWG to populate official studio details and artwork.
+                  </p>
+                </div>
+                <button
+                  onClick={() => handleRenameAndSearch(editTitle || searchTitle || game.title)}
+                  disabled={isLoadingCovers}
+                  className="px-3.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] active:scale-95 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all shrink-0 self-start sm:self-auto"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCovers ? 'animate-spin' : ''}`} />
+                  <span>{isLoadingCovers ? 'Searching stores...' : 'Re-fetch stores'}</span>
+                </button>
+              </div>
+
+              {metadataCandidates.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {metadataCandidates.map((cand, idx) => {
+                    const provider = cand.provider || 'Store';
+                    const isSteam = provider.toLowerCase().includes('steam');
+                    const isGog = provider.toLowerCase().includes('gog');
+                    const isEpic = provider.toLowerCase().includes('epic');
+                    const isRawg = provider.toLowerCase().includes('rawg');
+
+                    const badgeStyle = isSteam
+                      ? 'bg-[#1b2838] text-[#66c0f4] border-[#2a475e]'
+                      : isGog
+                      ? 'bg-[#2a174d] text-[#d69eff] border-[#5e3b9b]'
+                      : isEpic
+                      ? 'bg-neutral-800 text-white border-neutral-700'
+                      : isRawg
+                      ? 'bg-[#1e293b] text-amber-400 border-amber-600/40'
+                      : 'bg-white/10 text-white border-white/20';
+
+                    return (
+                      <div
+                        key={`${cand.provider}-${idx}`}
+                        className="flex flex-col justify-between p-4 rounded-xl bg-black/40 border border-white/[0.08] hover:border-white/20 transition-all space-y-3"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${badgeStyle}`}>
+                              {provider}
+                            </span>
+                            {cand.rating !== undefined && (
+                              <div className="flex items-center gap-1 text-amber-400 text-xs font-semibold font-mono">
+                                <Star className="w-3.5 h-3.5 fill-amber-400" />
+                                <span>{cand.rating}%</span>
+                              </div>
+                            )}
+                          </div>
+
+                          <div>
+                            <div className="text-sm font-semibold text-white truncate" title={cand.title}>
+                              {cand.title}
+                            </div>
+                            <div className="text-[11px] text-white/55 mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5">
+                              <span><span className="text-white/35">Developer:</span> {cand.developer || 'Not listed'}</span>
+                              <span><span className="text-white/35">Publisher:</span> {cand.publisher || cand.developer || 'Not listed'}</span>
+                            </div>
+                          </div>
+
+                          {cand.releaseDate && (
+                            <div className="text-[11px] text-white/50 flex items-center gap-1 font-mono">
+                              <Calendar className="w-3 h-3 text-white/35" />
+                              <span>{cand.releaseDate}</span>
+                            </div>
+                          )}
+
+                          {cand.genres && cand.genres.length > 0 && (
+                            <div className="text-[11px] text-white/45 flex items-center gap-1 truncate" title={cand.genres.join(', ')}>
+                              <Tag className="w-3 h-3 text-white/35 shrink-0" />
+                              <span>{cand.genres.join(', ')}</span>
+                            </div>
+                          )}
+
+                          {cand.summary && (
+                            <p className="text-[11px] text-white/70 line-clamp-2 pt-1.5 border-t border-white/[0.05]">
+                              {cand.summary}
+                            </p>
+                          )}
+                        </div>
+
+                        <button
+                          onClick={() => handleApplyCandidate(cand)}
+                          className="w-full mt-2 py-2 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] active:scale-[0.99] text-white text-xs font-medium transition-all flex items-center justify-center gap-1.5 cursor-pointer border border-white/[0.08]"
+                        >
+                          <Check className="w-3.5 h-3.5 text-rose-400" />
+                          <span>Apply {provider} profile</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-8 px-4 text-center rounded-xl bg-black/20 border border-white/[0.05] space-y-3">
+                  <p className="text-white/45 text-xs">
+                    {isLoadingCovers
+                      ? 'Querying Steam, GOG, Epic Games, and RAWG...'
+                      : 'No store metadata profiles loaded yet.'}
+                  </p>
+                  <button
+                    onClick={() => handleRenameAndSearch(editTitle || searchTitle || game.title)}
+                    disabled={isLoadingCovers}
+                    className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white font-medium text-xs transition-all cursor-pointer inline-flex items-center gap-2"
+                  >
+                    <Search className="w-3.5 h-3.5 text-white/60" />
+                    <span>Search stores for profiles</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* SECTION 2: Manual Metadata & Attribution Editor */}
+            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-4">
+              <div className="pb-3 border-b border-white/[0.06]">
+                <h3 className="font-display text-sm font-semibold text-white">Manual attribution & details</h3>
+                <p className="text-xs text-white/50 mt-0.5">
+                  Edit game title, developer, or publisher below to refine metadata and artwork searches across all stores.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-white/65 block">Game title</label>
+                  <input
+                    type="text"
+                    value={editTitle}
+                    onChange={(e) => {
+                      setEditTitle(e.target.value);
+                      setSearchTitle(e.target.value);
+                    }}
+                    placeholder="Official game title..."
+                    className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white placeholder-white/30 text-xs font-medium focus:outline-none focus:border-white/40 select-text"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-white/65 block">Release date</label>
+                  <input
+                    type="text"
+                    value={editReleaseDate}
+                    onChange={(e) => setEditReleaseDate(e.target.value)}
+                    placeholder="YYYY-MM-DD or Year (e.g. 2024)"
+                    className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white placeholder-white/30 text-xs font-medium focus:outline-none focus:border-white/40 select-text"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-white/65 block">Developer</label>
+                  <input
+                    type="text"
+                    value={editDeveloper}
+                    onChange={(e) => setEditDeveloper(e.target.value)}
+                    placeholder="Development studio (e.g. DON'T NOD)"
+                    className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white placeholder-white/30 text-xs font-medium focus:outline-none focus:border-white/40 select-text"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-white/65 block">Publisher</label>
+                    {editDeveloper.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setEditPublisher(editDeveloper)}
+                        className="text-[11px] text-rose-400 hover:text-rose-300 font-medium cursor-pointer"
+                        title="Copy developer into publisher"
+                      >
+                        Use developer name
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    value={editPublisher}
+                    onChange={(e) => setEditPublisher(e.target.value)}
+                    placeholder="Publisher (e.g. Focus Entertainment)"
+                    className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white placeholder-white/30 text-xs font-medium focus:outline-none focus:border-white/40 select-text"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-white/65 block">Rating (0–100)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    value={editRating}
+                    onChange={(e) => setEditRating(e.target.value)}
+                    placeholder="e.g. 88"
+                    className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white placeholder-white/30 text-xs font-mono focus:outline-none focus:border-white/40 select-text"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-white/65 block">Genres (comma-separated)</label>
+                  <input
+                    type="text"
+                    value={editGenres}
+                    onChange={(e) => setEditGenres(e.target.value)}
+                    placeholder="Action, RPG, Adventure"
+                    className="w-full px-3.5 py-2 rounded-xl bg-black/50 border border-white/10 text-white placeholder-white/30 text-xs font-medium focus:outline-none focus:border-white/40 select-text"
+                  />
+                </div>
+
+                <div className="md:col-span-2 space-y-1.5">
+                  <label className="text-xs font-medium text-white/65 block">Synopsis</label>
+                  <textarea
+                    rows={4}
+                    value={editSummary}
+                    onChange={(e) => setEditSummary(e.target.value)}
+                    placeholder="Overview or game description..."
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/10 text-white placeholder-white/30 text-xs font-medium focus:outline-none focus:border-white/40 resize-y select-text"
+                  />
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-white/[0.06] flex flex-col sm:flex-row items-center justify-between gap-3">
+                <span className="text-[11px] text-white/45 order-2 sm:order-1">
+                  Saving applies your edits and searches stores using your title, developer, and publisher.
+                </span>
+                <div className="flex items-center gap-3 w-full sm:w-auto order-1 sm:order-2">
+                  <button
+                    onClick={() => handleRenameAndSearch(editTitle)}
+                    disabled={isLoadingCovers}
+                    className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white/85 hover:text-white border border-white/10 text-xs font-medium transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <Search className="w-3.5 h-3.5 text-white/60" />
+                    <span>Search with edited details</span>
+                  </button>
+                  <button
+                    onClick={handleSaveManualMetadata}
+                    disabled={isLoadingCovers}
+                    className="flex-1 sm:flex-none console-btn-primary py-2 px-5 text-xs flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Save & search metadata</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'launch' && (
+          <div className="w-full max-w-6xl mx-auto space-y-5 text-xs">
+            {saveSuccessMsg && (
+              <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 flex items-center gap-3">
+                <Check className="w-4 h-4 text-emerald-400" />
+                <span className="font-medium">Launch target saved.</span>
+              </div>
+            )}
+
+            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-white/85">
+                  Game executable (.exe, .lnk, .bat, .iso)
+                </span>
+                <span className="text-white/45">Select from disk or enter path</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customExePath}
+                  onChange={(e) => setCustomExePath(e.target.value)}
+                  placeholder="e.g. D:\Games\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe"
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white placeholder-white/30 text-xs font-mono focus:outline-none focus:border-white/40 select-text"
+                />
+                <button
+                  type="button"
+                  onClick={handleBrowseExe}
+                  disabled={isBrowsingExe}
+                  className="console-btn-secondary py-2.5 px-4 text-xs shrink-0 flex items-center gap-2 cursor-pointer"
+                  title="Browse disk for game executable"
+                >
+                  <Terminal className="w-3.5 h-3.5 text-white/70" />
+                  <span>{isBrowsingExe ? 'Browsing...' : 'Browse file'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-white/85">
+                  Launch protocol / URI arguments
+                </span>
+                <span className="text-white/45">Direct execution string or store URI</span>
+              </div>
+              <input
+                type="text"
+                value={customLaunchUri}
+                onChange={(e) => setCustomLaunchUri(e.target.value)}
+                placeholder="e.g. steam://rungameid/1091500 or D:\Games\Game.exe -fullscreen"
+                className="w-full px-4 py-2.5 rounded-xl bg-black/40 border border-white/10 text-white placeholder-white/30 text-xs font-mono focus:outline-none focus:border-white/40 select-text"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={handleSaveLaunchTarget}
+                className="console-btn-primary py-2.5 px-6 text-xs flex items-center gap-2 cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Save launch target</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </main>
+
+      {/* Destructive Action Confirmation (in-app, gamepad-first) */}
+      {confirmAction && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 backdrop-blur-sm animate-launch-fade select-none">
+          <div className="w-[420px] max-w-[92%] p-6 rounded-2xl bg-[#0d1017] border border-rose-500/30 shadow-2xl animate-launch-rise space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-rose-500/15 border border-rose-500/30 flex items-center justify-center shrink-0 text-rose-400">
+                {confirmAction.mode === 'remove' ? <Trash2 className="w-[18px] h-[18px]" /> : <EyeOff className="w-[18px] h-[18px]" />}
+              </div>
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold text-white tracking-tight">
+                  {confirmAction.mode === 'remove' ? 'Remove game from library?' : 'Hide this game?'}
+                </h3>
+                <p className="text-xs text-white/60 mt-1 leading-relaxed">
+                  {confirmAction.mode === 'remove' ? (
+                    <>
+                      <span className="text-white/85 font-medium truncate">{confirmAction.title}</span>
+                      {' '}will be removed along with its playtime, favorites, and custom artwork.
+                    </>
+                  ) : (
+                    <>
+                      <span className="text-white/85 font-medium truncate">{confirmAction.title}</span>
+                      {' '}stays in your library data but won't appear until you rescan.
+                    </>
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 pt-1">
+              <button
+                autoFocus
+                onClick={() => {
+                  soundEngine.playSelect();
+                  performConfirmedHide();
+                }}
+                className="flex-1 h-10 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-[0.98] text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <ControllerBadge button="A" size="sm" />
+                <span>{confirmAction.mode === 'remove' ? 'Remove game' : 'Hide game'}</span>
+              </button>
+              <button
+                onClick={cancelConfirmedHide}
+                className="flex-1 h-10 rounded-xl console-btn-secondary justify-center text-xs flex items-center gap-2"
+              >
+                <ControllerBadge button="B" size="sm" />
+                <span>Cancel</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Persistent Console Footer Legend */}
+      <footer className="h-9 px-4 md:px-6 flex items-center justify-between text-xs text-white/50 bg-[#08090c]/95 border-t border-white/[0.06] shrink-0 z-30 select-none">
+        <div className="flex items-center gap-5">
+          <div className="flex items-center gap-1.5">
+            <ControllerBadge button="A" size="sm" />
+            <span className="font-medium text-white/85">
+              {activeTab === 'covers' ? 'Apply artwork' : activeTab === 'launch' ? 'Save target' : 'Play'}
+            </span>
+          </div>
+          {activeTab === 'covers' ? (
+            <>
+              <div className="flex items-center gap-1.5">
+                <ControllerBadge button="LT" size="sm" />
+                <ControllerBadge button="RT" size="sm" />
+                <span className="text-white/70">Artwork type</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <ControllerBadge button="X" size="sm" />
+                <span className="text-white/70">Cycle</span>
+              </div>
+            </>
+          ) : (
+            <>
+              {activeTab === 'overview' && (
+                <div className="flex items-center gap-1.5">
+                  <ControllerBadge button="X" size="sm" />
+                  <span className="text-white/70">Sync metadata</span>
+                </div>
+              )}
+              <div className="flex items-center gap-1.5">
+                <ControllerBadge button="Y" size="sm" />
+                <span className="text-white/70">Favorite</span>
+              </div>
+            </>
+          )}
+          <div className="flex items-center gap-1.5">
+            <ControllerBadge button="B" size="sm" />
+            <span className="text-white/70">Back</span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-4 text-white/45">
+          <div className="hidden md:flex items-center gap-1.5">
+            <ControllerBadge button="LB" size="sm" />
+            <ControllerBadge button="RB" size="sm" />
+            <span>Switch tab</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+};

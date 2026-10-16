@@ -1,0 +1,110 @@
+export type GameSource = 'steam' | 'epic' | 'xbox' | 'gog' | 'sideload' | 'emulator';
+
+export interface Game {
+  id: string;
+  title: string;
+  source: GameSource;
+  appId?: string;
+  installDir?: string;
+  executablePath?: string;
+  launchUri: string;
+  coverUrl?: string;       // 600x900 vertical poster
+  heroUrl?: string;        // 1920x620 background hero
+  logoUrl?: string;        // Transparent PNG logo
+  iconUrl?: string;        // Game icon
+  developer?: string;
+  publisher?: string;
+  releaseDate?: string;
+  genres?: string[];
+  summary?: string;
+  rating?: number;         // 0 - 100
+  ratingDesc?: string;     // e.g. Metacritic, Very Positive, Overwhelmingly Positive
+  playTimeMinutes: number;
+  lastPlayed?: number;     // Timestamp
+  isFavorite: boolean;
+  isHidden: boolean;
+  tags?: string[];
+  emulatorName?: string;
+  romPath?: string;
+}
+
+export type DeviceKind = 'handheld' | 'laptop' | 'desktop';
+export type TdpProfile = 'silent' | 'performance' | 'turbo' | 'ultra' | 'custom';
+export type CardSize = 'S' | 'M' | 'L';
+export type HeroMode = 'on' | 'compact' | 'off';
+export type SortOrder = 'recent' | 'playtime' | 'alphabetical' | 'added';
+
+export interface LayoutSettings {
+  mode: 'carousel' | 'grid';
+  cardSize: CardSize;
+  columnsAuto: boolean;
+  manualColumns: number; // 3 to 10
+  heroMode: HeroMode;
+}
+
+export interface HardwareState {
+  deviceName?: string;
+  deviceKind?: DeviceKind;
+  isHandheld?: boolean;
+  cpuName?: string;
+  gpuName?: string;
+  hasBattery?: boolean;
+  supportsTdp?: boolean;
+  supportsBrightness?: boolean;
+  minTdp?: number;
+  maxTdp?: number;
+  supportedRefreshRates?: number[];
+  tdpProfile: TdpProfile;
+  tdpWatts: number;
+  refreshRate: number;
+  volume: number;          // 0 - 100
+  brightness: number;      // 0 - 100
+  batteryPercent: number;  // 0 - 100
+  isCharging: boolean;
+  chargeRateWatts: number;
+  cpuTempC: number;
+  gpuTempC: number;
+  fanSpeedRpm: number;
+  isElevated?: boolean;
+  acpiActive?: boolean;
+}
+
+export interface FseSettings {
+  isFseEnabled: boolean;
+  isShellModeEnabled: boolean;
+  suspendLauncherOnGame: boolean;
+  restoreOnExit: boolean;
+  autoStartOnBoot: boolean;
+  targetDisplayHz: number;
+}
+
+export interface ScannerSettings {
+  steamEnabled: boolean;
+  steamCustomPaths: string[];
+  epicEnabled: boolean;
+  xboxEnabled: boolean;
+  gogEnabled: boolean;
+  drivesToScan: string[];
+  customFoldersToScan: string[];
+  customExtensions: string[];
+  scanDepth: number;
+}
+
+export interface MetadataSettings {
+  steamGridDbApiKey: string;
+  rawgApiKey?: string;
+  igdbClientId?: string;
+  igdbClientSecret?: string;
+  theGamesDbApiKey?: string;
+  preferredMetadataSource?: 'auto' | 'steam' | 'rawg' | 'igdb' | 'pcgamingwiki' | 'thegamesdb';
+  autoFetchCovers: boolean;
+  preferredCoverStyle: 'alternate' | 'blurred' | 'material' | 'white_logo';
+}
+
+export interface AppSettings {
+  fse: FseSettings;
+  scanner: ScannerSettings;
+  metadata: MetadataSettings;
+  layout: LayoutSettings;
+  soundEnabled: boolean;
+}
