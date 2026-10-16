@@ -8,7 +8,6 @@ interface NowPlayingBarProps {
   startedAt: number;
   onResume: () => void;
   onStop: () => void;
-  isFocusedOnRunningGame?: boolean;
 }
 
 export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({
@@ -16,7 +15,6 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({
   startedAt,
   onResume,
   onStop,
-  isFocusedOnRunningGame: _isFocusedOnRunningGame = false,
 }) => {
   const [elapsedMs, setElapsedMs] = useState(() => Math.max(0, Date.now() - startedAt));
 
@@ -112,10 +110,10 @@ export const NowPlayingBar: React.FC<NowPlayingBarProps> = ({
           <button
             onClick={onStop}
             className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-lg bg-red-500/15 hover:bg-red-500/25 active:scale-95 text-red-400 hover:text-red-300 border border-red-500/30 text-xs flex items-center gap-1.5 transition-all cursor-pointer"
-            title="Stop game process"
+            title="End the tracked session (the game keeps running)"
           >
             <Square className="w-2.5 h-2.5 fill-red-400" />
-            <span className="font-semibold text-[11px]">Stop</span>
+            <span className="font-semibold text-[11px]">End session</span>
           </button>
         </div>
       </div>

@@ -483,9 +483,11 @@ export const App: React.FC = () => {
 
   const handleResumeRunningGame = useCallback(async () => {
     setShowNowPlayingOverlay(false);
-    launcherSuspendedRef.current = true;
-    await suspendLauncher();
-  }, []);
+    if (settings.fse.suspendLauncherOnGame) {
+      launcherSuspendedRef.current = true;
+      await suspendLauncher();
+    }
+  }, [settings.fse.suspendLauncherOnGame]);
 
   const handleLaunchGame = useCallback((game: Game) => {
     if (launchingGame) return;
@@ -704,10 +706,7 @@ export const App: React.FC = () => {
       else if (searchQuery) setSearchQuery('');
     },
     onButtonX: () => {
-      if (showNowPlayingOverlay) {
-        handleEndPlaySession();
-        return;
-      }
+      if (showNowPlayingOverlay) return;
       if (!isQuickMenuOpen && !isDetailModalOpen && !isSettingsOpen && !isKeyboardOpen && activeGame) {
         setSelectedGameForDetails(activeGame);
         setIsDetailModalOpen(true);
@@ -809,7 +808,6 @@ export const App: React.FC = () => {
             startedAt={playStartedAt || Date.now()}
             onResume={handleResumeRunningGame}
             onStop={handleEndPlaySession}
-            isFocusedOnRunningGame={false}
           />
         )}
 
@@ -825,7 +823,6 @@ export const App: React.FC = () => {
             }}
             onToggleFavorite={handleToggleFavorite}
             heroMode={settings.layout?.heroMode}
-            cardSize={settings.layout?.cardSize}
             playingGameId={playingGame?.id}
             onResume={handleResumeRunningGame}
             onStop={handleEndPlaySession}

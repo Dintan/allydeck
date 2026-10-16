@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Game, CardSize } from '../types';
+import { Game } from '../types';
 import { Heart, Star, Clock, HardDrive, Play, SlidersHorizontal, Square } from 'lucide-react';
 import { getStorageBadge } from '../utils/storageBadge';
 import { formatElapsed } from '../services/processWatchdog';
@@ -10,7 +10,6 @@ interface HeroBannerProps {
   onOpenDetails: (game: Game) => void;
   onToggleFavorite: (gameId: string) => void;
   heroMode?: 'on' | 'compact' | 'off';
-  cardSize?: CardSize;
   playingGameId?: string;
   onResume?: () => void;
   onStop?: () => void;
@@ -23,7 +22,6 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   onOpenDetails,
   onToggleFavorite,
   heroMode = 'on',
-  cardSize: _cardSize = 'M',
   playingGameId,
   onResume,
   onStop,
@@ -101,16 +99,18 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   const isCompact = heroMode === 'compact';
   const storageBadge = getStorageBadge(game);
 
-  // Responsive console height: balances cinematic showcase with the library below,
-  // ensuring the top kicker row never touches or overlaps the logo, and cards below never clip.
-  const bannerHeightClass = isCompact
-    ? 'h-[148px] sm:h-[160px] md:h-[172px]'
+  // Minimum height only: the content decides the final height, so the kicker row,
+  // logo and buttons can never overlap or be cut off. During play the synopsis is
+  // dropped and the minimum is lower, which gives the card row the space instead.
+  const bannerMinHeightClass = isCompact
+    ? 'min-h-[132px] sm:min-h-[144px]'
     : isPlayingActive
-      ? 'h-[192px] sm:h-[208px] md:h-[222px]'
-      : 'h-[216px] sm:h-[232px] md:h-[246px]';
+      ? 'min-h-[148px] sm:min-h-[160px]'
+      : 'min-h-[196px] sm:min-h-[216px] md:min-h-[232px]';
+  const showSynopsis = !isCompact && !isPlayingActive;
 
   return (
-    <div className={`relative ${bannerHeightClass} w-full rounded-2xl overflow-hidden border border-white/[0.08] shadow-2xl transition-all duration-300 group bg-[#080a0f] shrink-0`}>
+    <div className={`relative flex flex-col ${bannerMinHeightClass} w-full rounded-2xl overflow-hidden border border-white/[0.08] shadow-2xl transition-all duration-300 group bg-[#080a0f] shrink-0`}>
       {/* Preload detector for heroUrl so 404 hero URLs automatically fall back to coverUrl */}
       {game.heroUrl && !heroFailed && (
         <img
@@ -139,9 +139,9 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
       <div className="absolute inset-0 bg-gradient-to-r from-[#08090c] via-[#08090c]/80 to-transparent w-full md:w-4/5" />
 
       {/* Content Stage */}
-      <div className="absolute inset-0 p-3.5 sm:p-4.5 md:p-5 flex flex-col justify-between z-10 overflow-hidden">
+      <div className="relative flex-1 p-3.5 sm:p-4 md:p-5 flex flex-col justify-between gap-4 z-10">
         {/* Top Kicker Row: Source, Developer, Drive & Active Session Pill */}
-        <div className="flex items-center justify-between gap-3 shrink-0 pb-1">
+        <div className="flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2 text-xs text-white/65 min-w-0">
             <span className="px-2 py-0.5 rounded-md bg-white/[0.09] backdrop-blur-md text-white/90 font-medium text-[11px] border border-white/[0.08] shrink-0">
               {sourceLabels[game.source] || game.source}
@@ -197,8 +197,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
           </div>
 
           {/* Synopsis */}
-          {!isCompact && (
-            <p className="text-xs sm:text-[12.5px] text-white/75 line-clamp-1 sm:line-clamp-2 max-w-2xl leading-relaxed">
+          {showSynopsis && (
+            <p className="text-xs sm:text-[12.5px] text-white/75 line-clamp-2 max-w-2xl leading-relaxed">
               {summaryText}
             </p>
           )}
@@ -222,10 +222,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
                 <button
                   onClick={onStop}
                   className="h-9 px-3.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-200 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
-                  title="Stop running game"
+                  title="End the tracked session (the game keeps running)"
                 >
                   <Square className="w-3 h-3 fill-current" />
-                  <span>Stop</span>
+                  <span>End session</span>
                 </button>
               )}
 
