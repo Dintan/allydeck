@@ -127,19 +127,19 @@ const AmbientBackdrop: React.FC<{ gameId: string | undefined; imageUrl: string |
     <div className="fixed inset-0 pointer-events-none overflow-hidden opacity-100 transition-opacity duration-700 ease-out z-0">
       {prev?.url ? (
         <div
-          className="absolute -inset-12 bg-cover bg-center filter blur-3xl opacity-25 scale-110 transition-opacity duration-700 ease-out"
-          style={{ backgroundImage: `url(${prev.url})` }}
+          className="absolute -inset-12 bg-cover bg-center filter blur-3xl saturate-150 opacity-35 scale-110 transition-opacity duration-700 ease-out"
+          style={{ backgroundImage: `url("${prev.url}")` }}
           onTransitionEnd={() => setPrev(null)}
         />
       ) : null}
       {curr.url ? (
         <div
           key={curr.id}
-          className={`absolute -inset-12 bg-cover bg-center filter blur-3xl scale-110 transition-opacity duration-700 ease-out ${curr.shown ? 'opacity-25' : 'opacity-0'}`}
-          style={{ backgroundImage: `url(${curr.url})` }}
+          className={`absolute -inset-12 bg-cover bg-center filter blur-3xl saturate-150 scale-110 transition-opacity duration-700 ease-out ${curr.shown ? 'opacity-35' : 'opacity-0'}`}
+          style={{ backgroundImage: `url("${curr.url}")` }}
         />
       ) : null}
-      <div className="absolute inset-0 bg-[#08090c]/80" />
+      <div className="absolute inset-0 bg-gradient-to-b from-[#08090c]/65 via-[#08090c]/75 to-[#08090c]/95" />
     </div>
   );
 };
@@ -918,6 +918,7 @@ export const App: React.FC = () => {
               setSelectedGameForDetails(g);
               setIsDetailModalOpen(true);
             }}
+            onToggleFavorite={handleToggleFavorite}
             onOpenSearch={() => setIsKeyboardOpen(true)}
             onAddGame={handlePickAndAddGame}
             layout={settings.layout}
@@ -925,23 +926,41 @@ export const App: React.FC = () => {
           />
         </main>
 
-        {/* Persistent Console Gamepad Footer Legend */}
-        <footer className="h-9 px-4 md:px-6 flex items-center justify-between text-xs text-white/55 bg-[#08090c]/95 border-t border-white/[0.06] shrink-0 z-20 select-none">
-          <div className="flex items-center gap-4 sm:gap-5">
-            <div className="flex items-center gap-1.5">
+        {/* Switch 2 Floating System Dock & Console Gamepad Legend */}
+        <footer className="h-11 px-4 md:px-6 flex items-center justify-between text-xs text-white/65 bg-[#08090c]/90 backdrop-blur-2xl border-t border-white/[0.06] shrink-0 z-20 select-none">
+          {/* Left: Gamepad Action Deck */}
+          <div className="flex items-center gap-3.5 sm:gap-5">
+            <button
+              type="button"
+              onClick={() => activeGame && handleLaunchGame(activeGame)}
+              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+            >
               <ControllerBadge button="A" size="sm" />
-              <span className="font-medium text-white/85">
-                {playingGame && activeGame?.id === playingGame.id ? 'Resume' : 'Play'}
+              <span className="font-semibold text-white/95">
+                {playingGame && activeGame?.id === playingGame.id ? 'Resume' : 'Start'}
               </span>
-            </div>
-            <div className="flex items-center gap-1.5">
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeGame) {
+                  setSelectedGameForDetails(activeGame);
+                  setIsDetailModalOpen(true);
+                }
+              }}
+              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+            >
               <ControllerBadge button="X" size="sm" />
-              <span className="text-white/70">Details</span>
-            </div>
-            <div className="flex items-center gap-1.5">
+              <span className="text-white/75">Details & Art</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => activeGame && handleToggleFavorite(activeGame.id)}
+              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+            >
               <ControllerBadge button="Y" size="sm" />
-              <span className="text-white/70">Favorite</span>
-            </div>
+              <span className="text-white/75">Favorite</span>
+            </button>
             <div className="hidden sm:flex items-center gap-1.5">
               <div className="flex items-center gap-0.5">
                 <ControllerBadge button="LB" size="sm" />
@@ -949,21 +968,80 @@ export const App: React.FC = () => {
               </div>
               <span className="text-white/65">Category</span>
             </div>
-            <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={cycleSortOrder}
+              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+            >
               <ControllerBadge button="RS" size="sm" />
               <span className="text-white/65">Sort</span>
-            </div>
+            </button>
           </div>
-          <div className="flex items-center gap-4 sm:gap-5">
-            <div className="flex items-center gap-1.5">
+
+          {/* Center/Right: Switch 2 Quick Applet Pill Dock & System Prompts */}
+          <div className="flex items-center gap-3 sm:gap-4">
+            {/* Quick Tile Mode Toggle Pill (Switch 1:1 vs Poster 2:3) */}
+            <div className="hidden md:flex items-center gap-1 px-2 py-1 rounded-full bg-white/[0.04] border border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSelect();
+                  handleUpdateSettings({
+                    ...settings,
+                    layout: {
+                      ...settings.layout,
+                      cardShape: settings.layout.cardShape === 'square' ? 'vertical' : 'square',
+                    },
+                  });
+                }}
+                className="px-2 py-0.5 rounded-full text-[11px] font-semibold text-sky-300 hover:bg-sky-400/15 transition-colors cursor-pointer"
+                title="Switch between 1:1 Square Tiles and 2:3 Vertical Posters"
+              >
+                {settings.layout?.cardShape === 'square' ? '1:1 Square Tiles' : '2:3 Posters'}
+              </button>
+              <span className="w-[1px] h-3 bg-white/10" />
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSelect();
+                  const nextHero =
+                    settings.layout.heroMode === 'on'
+                      ? 'compact'
+                      : settings.layout.heroMode === 'compact'
+                        ? 'off'
+                        : 'on';
+                  handleUpdateSettings({
+                    ...settings,
+                    layout: {
+                      ...settings.layout,
+                      heroMode: nextHero,
+                    },
+                  });
+                }}
+                className="px-2 py-0.5 rounded-full text-[11px] font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
+                title="Cycle Hero Stage size (Full / Compact / Off)"
+              >
+                Hero: {settings.layout?.heroMode === 'compact' ? 'Compact' : settings.layout?.heroMode === 'off' ? 'Off' : 'Full'}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+            >
               <ControllerBadge button="View" size="sm" />
-              <span className="text-white/65">Settings</span>
-            </div>
-            <div className="flex items-center gap-1.5">
+              <span className="text-white/70">Settings</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsQuickMenuOpen(true)}
+              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+            >
               <ControllerBadge button="Menu" size="sm" />
-              <span className="text-white/65">Performance</span>
-            </div>
-            <div className="hidden md:flex items-center text-[11px] text-white/45 border-l border-white/[0.08] pl-4">
+              <span className="text-white/70">Performance</span>
+            </button>
+            <div className="hidden lg:flex items-center text-[11px] text-white/45 border-l border-white/[0.08] pl-3.5">
               <span>{hardware?.deviceName || (hardware?.isHandheld ? 'Handheld PC' : 'Desktop PC')}</span>
             </div>
           </div>

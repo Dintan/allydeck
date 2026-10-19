@@ -80,8 +80,8 @@ export const TopNav: React.FC<TopNavProps> = ({
   ];
 
   return (
-    <header className="h-[52px] px-4 md:px-6 flex items-center justify-between gap-3 z-30 bg-[#08090c]/90 backdrop-blur-2xl border-b border-white/[0.06] shrink-0 w-full max-w-full overflow-hidden">
-      {/* Left: Brand & Category Navigation */}
+    <header className="h-[54px] px-4 md:px-6 flex items-center justify-between gap-3 z-30 bg-[#08090c]/80 backdrop-blur-2xl border-b border-white/[0.06] shrink-0 w-full max-w-full overflow-hidden">
+      {/* Left: Brand & Switch 2 Capsule Category Navigation */}
       <div className="flex items-center gap-3.5 flex-1 min-w-0 overflow-hidden">
         {/* Brand Lockup */}
         <div className="flex items-center gap-2 shrink-0 select-none pr-1">
@@ -90,7 +90,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             AllyDeck
           </span>
           {hardware.deviceName?.includes('Ally') && (
-            <span className="inline-flex items-center justify-center font-bold rounded bg-rose-600/90 text-white px-1.5 py-0.5 text-[10px] leading-none">
+            <span className="inline-flex items-center justify-center font-bold rounded-full bg-rose-600/90 text-white px-2 py-0.5 text-[9.5px] leading-none">
               ROG
             </span>
           )}
@@ -98,13 +98,13 @@ export const TopNav: React.FC<TopNavProps> = ({
 
         <div className="w-[1px] h-4 bg-white/[0.08] hidden sm:block shrink-0" />
 
-        {/* Category Tabs with LB / RB Navigation */}
+        {/* Category Capsule Tabs with LB / RB Navigation */}
         <div className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden relative">
-          <ControllerBadge button="LB" size="sm" className="hidden md:inline-flex shrink-0 opacity-50" />
+          <ControllerBadge button="LB" size="sm" className="hidden md:inline-flex shrink-0 opacity-60" />
           
           <nav 
             ref={navRef}
-            className="flex items-center gap-1 overflow-x-auto py-1 flex-1 min-w-0 scroll-smooth"
+            className="flex items-center gap-1.5 overflow-x-auto py-1 flex-1 min-w-0 scroll-smooth"
             style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
           >
             {tabs.map((tab) => {
@@ -114,20 +114,20 @@ export const TopNav: React.FC<TopNavProps> = ({
                   key={tab.id}
                   ref={isActive ? activeTabRef : null}
                   onClick={() => {
-                    // Same action, same sound as the LB/RB gamepad cycle
                     soundEngine.playNavMove();
                     onSelectFilter(tab.id);
-                  }}                  className={`px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 relative ${
+                  }}
+                  className={`px-3.5 py-1.5 rounded-full text-xs sm:text-[13px] whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 relative ${
                     isActive 
-                      ? 'text-white font-semibold bg-white/[0.08]' 
-                      : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.03]'
+                      ? 'text-slate-950 font-bold bg-white shadow-[0_0_18px_rgba(255,255,255,0.28)] scale-[1.02]' 
+                      : 'text-white/60 font-medium hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
                   {tab.icon}
                   <span>{tab.label}</span>
                   {typeof tab.count === 'number' && (
-                    <span className={`font-mono text-[11px] px-1.5 py-[1px] rounded-full ${
-                      isActive ? 'bg-white/15 text-white' : 'bg-white/[0.05] text-white/45'
+                    <span className={`font-mono text-[10.5px] px-1.5 py-[1px] rounded-full ${
+                      isActive ? 'bg-slate-950/15 text-slate-950 font-bold' : 'bg-white/[0.06] text-white/50'
                     }`}>
                       {tab.count}
                     </span>
@@ -137,7 +137,7 @@ export const TopNav: React.FC<TopNavProps> = ({
             })}
           </nav>
 
-          <ControllerBadge button="RB" size="sm" className="hidden md:inline-flex shrink-0 opacity-50" />
+          <ControllerBadge button="RB" size="sm" className="hidden md:inline-flex shrink-0 opacity-60" />
         </div>
       </div>
 
