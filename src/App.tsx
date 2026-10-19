@@ -926,18 +926,17 @@ export const App: React.FC = () => {
           />
         </main>
 
-        {/* Switch 2 Floating System Dock & Console Gamepad Legend */}
-        <footer className="h-11 px-4 md:px-6 flex items-center justify-between text-xs text-white/65 bg-[#08090c]/90 backdrop-blur-2xl border-t border-white/[0.06] shrink-0 z-20 select-none">
-          {/* Left: Gamepad Action Deck */}
-          <div className="flex items-center gap-3.5 sm:gap-5">
+        {/* Persistent Console Gamepad Footer Legend */}
+        <footer className="h-9 px-4 md:px-6 flex items-center justify-between text-xs text-white/55 bg-[#08090c]/95 border-t border-white/[0.06] shrink-0 z-20 select-none">
+          <div className="flex items-center gap-4 sm:gap-5">
             <button
               type="button"
               onClick={() => activeGame && handleLaunchGame(activeGame)}
               className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
             >
               <ControllerBadge button="A" size="sm" />
-              <span className="font-semibold text-white/95">
-                {playingGame && activeGame?.id === playingGame.id ? 'Resume' : 'Start'}
+              <span className="font-medium text-white/85">
+                {playingGame && activeGame?.id === playingGame.id ? 'Resume' : 'Play'}
               </span>
             </button>
             <button
@@ -951,7 +950,7 @@ export const App: React.FC = () => {
               className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
             >
               <ControllerBadge button="X" size="sm" />
-              <span className="text-white/75">Details & Art</span>
+              <span className="text-white/70">Details</span>
             </button>
             <button
               type="button"
@@ -959,7 +958,7 @@ export const App: React.FC = () => {
               className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
             >
               <ControllerBadge button="Y" size="sm" />
-              <span className="text-white/75">Favorite</span>
+              <span className="text-white/70">Favorite</span>
             </button>
             <div className="hidden sm:flex items-center gap-1.5">
               <div className="flex items-center gap-0.5">
@@ -977,61 +976,14 @@ export const App: React.FC = () => {
               <span className="text-white/65">Sort</span>
             </button>
           </div>
-
-          {/* Center/Right: Switch 2 Quick Applet Pill Dock & System Prompts */}
-          <div className="flex items-center gap-3 sm:gap-4">
-            {/* Quick Tile Mode Toggle Pill (Switch 1:1 vs Poster 2:3) */}
-            <div className="hidden md:flex items-center gap-1 px-2 py-1 rounded-full bg-white/[0.04] border border-white/[0.08]">
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playSelect();
-                  handleUpdateSettings({
-                    ...settings,
-                    layout: {
-                      ...settings.layout,
-                      cardShape: settings.layout.cardShape === 'square' ? 'vertical' : 'square',
-                    },
-                  });
-                }}
-                className="px-2 py-0.5 rounded-full text-[11px] font-semibold text-sky-300 hover:bg-sky-400/15 transition-colors cursor-pointer"
-                title="Switch between 1:1 Square Tiles and 2:3 Vertical Posters"
-              >
-                {settings.layout?.cardShape === 'square' ? '1:1 Square Tiles' : '2:3 Posters'}
-              </button>
-              <span className="w-[1px] h-3 bg-white/10" />
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playSelect();
-                  const nextHero =
-                    settings.layout.heroMode === 'on'
-                      ? 'compact'
-                      : settings.layout.heroMode === 'compact'
-                        ? 'off'
-                        : 'on';
-                  handleUpdateSettings({
-                    ...settings,
-                    layout: {
-                      ...settings.layout,
-                      heroMode: nextHero,
-                    },
-                  });
-                }}
-                className="px-2 py-0.5 rounded-full text-[11px] font-medium text-white/70 hover:text-white transition-colors cursor-pointer"
-                title="Cycle Hero Stage size (Full / Compact / Off)"
-              >
-                Hero: {settings.layout?.heroMode === 'compact' ? 'Compact' : settings.layout?.heroMode === 'off' ? 'Off' : 'Full'}
-              </button>
-            </div>
-
+          <div className="flex items-center gap-4 sm:gap-5">
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}
               className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
             >
               <ControllerBadge button="View" size="sm" />
-              <span className="text-white/70">Settings</span>
+              <span className="text-white/65">Settings</span>
             </button>
             <button
               type="button"
@@ -1039,9 +991,9 @@ export const App: React.FC = () => {
               className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
             >
               <ControllerBadge button="Menu" size="sm" />
-              <span className="text-white/70">Performance</span>
+              <span className="text-white/65">Performance</span>
             </button>
-            <div className="hidden lg:flex items-center text-[11px] text-white/45 border-l border-white/[0.08] pl-3.5">
+            <div className="hidden md:flex items-center text-[11px] text-white/45 border-l border-white/[0.08] pl-4">
               <span>{hardware?.deviceName || (hardware?.isHandheld ? 'Handheld PC' : 'Desktop PC')}</span>
             </div>
           </div>

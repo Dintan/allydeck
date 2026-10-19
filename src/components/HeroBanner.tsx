@@ -99,17 +99,18 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
   const isCompact = heroMode === 'compact';
   const storageBadge = getStorageBadge(game);
 
-  // Minimum height only: in compact mode, keep the hero stage ultra-sleek so the
-  // Switch 2 / Xbox square game rail below commands maximum vertical presence.
+  // Minimum height only: the content decides the final height, so the kicker row,
+  // logo and buttons can never overlap or be cut off. During play or compact mode
+  // the synopsis is dropped and the minimum is lower, giving the card row more space.
   const bannerMinHeightClass = isCompact
-    ? 'min-h-[104px] sm:min-h-[116px]'
+    ? 'min-h-[128px] sm:min-h-[140px]'
     : isPlayingActive
-      ? 'min-h-[136px] sm:min-h-[148px]'
-      : 'min-h-[188px] sm:min-h-[208px] md:min-h-[224px]';
+      ? 'min-h-[148px] sm:min-h-[160px]'
+      : 'min-h-[196px] sm:min-h-[216px] md:min-h-[232px]';
   const showSynopsis = !isCompact && !isPlayingActive;
 
   return (
-    <div className={`relative flex flex-col ${bannerMinHeightClass} w-full rounded-[20px] overflow-hidden border border-white/[0.09] shadow-2xl transition-all duration-300 group bg-[#080a0f] shrink-0`}>
+    <div className={`relative flex flex-col ${bannerMinHeightClass} w-full rounded-2xl overflow-hidden border border-white/[0.08] shadow-2xl transition-all duration-300 group bg-[#080a0f] shrink-0`}>
       {/* Preload detector for heroUrl so 404 hero URLs automatically fall back to coverUrl */}
       {game.heroUrl && !heroFailed && (
         <img
