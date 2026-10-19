@@ -27,7 +27,6 @@ export const GameCard: React.FC<GameCardProps> = ({
   size = 'M',
   shape = 'vertical',
   heroMode = 'on',
-  viewMode = 'carousel',
   className = '',
 }) => {
   const [coverFailed, setCoverFailed] = useState(false);
@@ -55,34 +54,46 @@ export const GameCard: React.FC<GameCardProps> = ({
 
   const aspectClass = isSquare ? 'aspect-square' : 'aspect-[2/3]';
 
-  // Deterministic explicit width + height pairs using min(px, vh) for every size (S, M, L)
-  // and shape. Reserves 100px of vertical room in the carousel track for the floating
-  // title header above the card and the Play/Details/Favorite bar below the card so
-  // nothing ever clips in S, M, or L across Full, Compact, or Off hero modes.
+  // Sizing hierarchy:
+  // - When Hero is OFF: cards are large and commanding, filling ~52vh of the screen in Large mode (pure Switch console feel).
+  // - When Hero is COMPACT: cards are bold and fill ~44vh in Large mode below the 1-row HUD strip.
+  // - When Hero is ON: cards are cleanly proportioned (~33vh in Large) below the full cinematic showcase banner.
   const sizeClass = className || (
     isSquare
-      ? isExpandedStage
+      ? heroMode === 'off'
         ? size === 'S'
-          ? 'w-[min(190px,25vh)] h-[min(190px,25vh)]'
+          ? 'w-[min(270px,34vh)] h-[min(270px,34vh)]'
           : size === 'L'
-            ? 'w-[min(275px,36vh)] h-[min(275px,36vh)]'
-            : 'w-[min(230px,30vh)] h-[min(230px,30vh)]'
-        : size === 'S'
-          ? 'w-[min(158px,19.5vh)] h-[min(158px,19.5vh)]'
-          : size === 'L'
-            ? 'w-[min(220px,27vh)] h-[min(220px,27vh)]'
-            : 'w-[min(188px,23vh)] h-[min(188px,23vh)]'
-      : isExpandedStage
+            ? 'w-[min(410px,52vh)] h-[min(410px,52vh)]'
+            : 'w-[min(340px,43vh)] h-[min(340px,43vh)]'
+        : isExpandedStage // compact
+          ? size === 'S'
+            ? 'w-[min(220px,29vh)] h-[min(220px,29vh)]'
+            : size === 'L'
+              ? 'w-[min(330px,44vh)] h-[min(330px,44vh)]'
+              : 'w-[min(270px,36vh)] h-[min(270px,36vh)]'
+          : size === 'S' // on (full)
+            ? 'w-[min(175px,23vh)] h-[min(175px,23vh)]'
+            : size === 'L'
+              ? 'w-[min(250px,33vh)] h-[min(250px,33vh)]'
+              : 'w-[min(210px,27vh)] h-[min(210px,27vh)]'
+      : heroMode === 'off'
         ? size === 'S'
-          ? 'w-[min(130px,16.6vh)] h-[min(195px,25vh)]'
+          ? 'w-[min(180px,22.6vh)] h-[min(270px,34vh)]'
           : size === 'L'
-            ? 'w-[min(184px,24vh)] h-[min(276px,36vh)]'
-            : 'w-[min(156px,20vh)] h-[min(234px,30vh)]'
-        : size === 'S'
-          ? 'w-[min(110px,13vh)] h-[min(165px,19.5vh)]'
-          : size === 'L'
-            ? 'w-[min(148px,18vh)] h-[min(222px,27vh)]'
-            : 'w-[min(128px,15.3vh)] h-[min(192px,23vh)]'
+            ? 'w-[min(270px,34.6vh)] h-[min(405px,52vh)]'
+            : 'w-[min(226px,28.6vh)] h-[min(340px,43vh)]'
+        : isExpandedStage // compact
+          ? size === 'S'
+            ? 'w-[min(146px,19.3vh)] h-[min(220px,29vh)]'
+            : size === 'L'
+              ? 'w-[min(220px,29.3vh)] h-[min(330px,44vh)]'
+              : 'w-[min(180px,24vh)] h-[min(270px,36vh)]'
+          : size === 'S' // on (full)
+            ? 'w-[min(116px,15vh)] h-[min(175px,23vh)]'
+            : size === 'L'
+              ? 'w-[min(166px,22vh)] h-[min(250px,33vh)]'
+              : 'w-[min(140px,18vh)] h-[min(210px,27vh)]'
   );
 
   const displayImage = (!coverFailed && preferredImage) ? preferredImage : undefined;
@@ -94,10 +105,6 @@ export const GameCard: React.FC<GameCardProps> = ({
       onSelect();
     }
   };
-
-  // In Carousel view, the Title + Source floats above the card and Play/Details/Favorite
-  // floats below the card, so the cover art itself stays 100% clean and unobstructed.
-  const showInternalBottomCaption = viewMode === 'grid';
 
   return (
     <div
@@ -141,12 +148,10 @@ export const GameCard: React.FC<GameCardProps> = ({
         </div>
       )}
 
-      {/* Bottom Legibility Scrim only in Multi-Row Grid view */}
-      {showInternalBottomCaption && (
-        <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-[#08090c]/95 via-[#08090c]/60 to-transparent pointer-events-none" />
-      )}
+      {/* Clean Bottom Legibility Scrim */}
+      <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-[#08090c]/95 via-[#08090c]/60 to-transparent pointer-events-none" />
 
-      {/* Minimal Top Row: Playing indicator & Favorite badge unified with HeroBanner */}
+      {/* Minimal Top Row: Playing indicator & Favorite badge */}
       <div className="relative z-10 flex items-center justify-between min-h-[24px]">
         <div>
           {isPlaying && (
@@ -166,43 +171,41 @@ export const GameCard: React.FC<GameCardProps> = ({
         </div>
       </div>
 
-      {/* Bottom Information & Quick Play Trigger (shown inside card in Grid mode) */}
-      {showInternalBottomCaption ? (
-        <div className="relative z-10 flex items-end justify-between gap-2">
-          <div className="min-w-0 flex-1 space-y-0.5">
-            <h3 className="text-[13px] font-semibold text-white tracking-tight line-clamp-1 drop-shadow">
-              {game.title}
-            </h3>
-            <div className="flex items-center gap-1.5 text-[11px] text-white/65">
-              <span className="truncate">
-                {game.developer && game.developer !== 'Unknown'
-                  ? game.developer
-                  : (sourceLabels[game.source] || game.source)}
+      {/* Bottom Information & Quick Play Trigger */}
+      <div className="relative z-10 flex items-end justify-between gap-2">
+        <div className="min-w-0 flex-1 space-y-0.5">
+          <h3 className="text-[13px] font-semibold text-white tracking-tight line-clamp-1 drop-shadow">
+            {game.title}
+          </h3>
+          <div className="flex items-center gap-1.5 text-[11px] text-white/65">
+            <span className="truncate">
+              {game.developer && game.developer !== 'Unknown'
+                ? game.developer
+                : (sourceLabels[game.source] || game.source)}
+            </span>
+            {game.rating ? (
+              <span className="font-mono font-medium text-amber-400/95 shrink-0 ml-auto">
+                {game.rating}%
               </span>
-              {game.rating ? (
-                <span className="font-mono font-medium text-amber-400/95 shrink-0 ml-auto">
-                  {game.rating}%
-                </span>
-              ) : null}
-            </div>
+            ) : null}
           </div>
-
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              soundEngine.playSelect();
-              onSelect();
-              onLaunch();
-            }}
-            title={`Launch ${game.title}`}
-            className={`w-7 h-7 rounded-lg bg-[#e11d48] hover:bg-[#f43f5e] border border-white/20 text-white flex items-center justify-center shadow-[0_4px_12px_rgba(225,29,72,0.35)] transition-all shrink-0 cursor-pointer ${
-              isFocused ? 'opacity-100 scale-100' : 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100'
-            }`}
-          >
-            <Play className="w-3 h-3 fill-current ml-0.5" />
-          </button>
         </div>
-      ) : null}
+
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            soundEngine.playSelect();
+            onSelect();
+            onLaunch();
+          }}
+          title={`Launch ${game.title}`}
+          className={`w-7 h-7 rounded-lg bg-[#e11d48] hover:bg-[#f43f5e] border border-white/20 text-white flex items-center justify-center shadow-[0_4px_12px_rgba(225,29,72,0.35)] transition-all shrink-0 cursor-pointer ${
+            isFocused ? 'opacity-100 scale-100' : 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100'
+          }`}
+        >
+          <Play className="w-3 h-3 fill-current ml-0.5" />
+        </button>
+      </div>
     </div>
   );
 };

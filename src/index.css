@@ -326,6 +326,36 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   animation: heroContentSlide 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes switchHeaderFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes switchDockFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-switch-header {
+  animation: switchHeaderFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-switch-dock {
+  animation: switchDockFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 /* --- Launch & Dialog Animations --- */
 @keyframes launchFade {
   from { opacity: 0; }
