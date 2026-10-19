@@ -435,8 +435,11 @@ export const App: React.FC = () => {
     if (!needsMeta) return;
     if (enrichedIdsRef.current.has(activeGame.id)) return;
 
+    const targetId = activeGame.id;
+    const targetTitle = activeGame.title;
+
     const timer = window.setTimeout(async () => {
-      enrichedIdsRef.current.add(activeGame.id);
+      enrichedIdsRef.current.add(targetId);
       try {
         const svc = new SteamGridDbService(settings.metadata.steamGridDbApiKey, {
           rawgKey: settings.metadata.rawgApiKey,
@@ -444,23 +447,25 @@ export const App: React.FC = () => {
           igdbClientSecret: settings.metadata.igdbClientSecret,
           theGamesDbKey: settings.metadata.theGamesDbApiKey,
         });
-        const res = await svc.searchFullAssetsMultiSource(activeGame.title);
+        const res = await svc.searchFullAssetsMultiSource(targetTitle);
         if (!res.metadata && res.covers.length === 0) return;
+        const latestSaved = libraryManager.getSavedGames().find((g) => g.id === targetId) || activeGame;
         const m = res.metadata;
-        const dev = (activeGame.developer && activeGame.developer !== 'Unknown') ? activeGame.developer : m?.developer;
-        const pub = (activeGame.publisher && activeGame.publisher !== 'Unknown') ? activeGame.publisher : (m?.publisher || m?.developer || dev);
+        const dev = (latestSaved.developer && latestSaved.developer !== 'Unknown') ? latestSaved.developer : m?.developer;
+        const pub = (latestSaved.publisher && latestSaved.publisher !== 'Unknown') ? latestSaved.publisher : (m?.publisher || m?.developer || dev);
         const updatedGame: Game = {
-          ...activeGame,
-          developer: dev || activeGame.developer,
-          publisher: pub || activeGame.publisher,
-          releaseDate: activeGame.releaseDate || m?.releaseDate,
-          summary: activeGame.summary || m?.summary,
-          rating: activeGame.rating || m?.rating,
-          ratingDesc: activeGame.ratingDesc || m?.ratingDesc,
-          genres: (activeGame.genres && activeGame.genres.length > 0) ? activeGame.genres : (m?.genres || []),
-          coverUrl: activeGame.coverUrl || m?.coverUrl || res.covers[0]?.url,
-          heroUrl: activeGame.heroUrl || m?.heroUrl || res.heroes[0]?.url,
-          logoUrl: activeGame.logoUrl || m?.logoUrl || res.logos[0]?.url,
+          ...latestSaved,
+          developer: dev || latestSaved.developer,
+          publisher: pub || latestSaved.publisher,
+          releaseDate: latestSaved.releaseDate || m?.releaseDate,
+          summary: latestSaved.summary || m?.summary,
+          rating: latestSaved.rating || m?.rating,
+          ratingDesc: latestSaved.ratingDesc || m?.ratingDesc,
+          genres: (latestSaved.genres && latestSaved.genres.length > 0) ? latestSaved.genres : (m?.genres || []),
+          coverUrl: latestSaved.coverUrl || m?.coverUrl || res.covers[0]?.url,
+          squareCoverUrl: latestSaved.squareCoverUrl || res.squareCovers?.[0]?.url,
+          heroUrl: latestSaved.heroUrl || m?.heroUrl || res.heroes[0]?.url,
+          logoUrl: latestSaved.logoUrl || m?.logoUrl || res.logos[0]?.url,
         };
         const updatedList = libraryManager.updateGame(updatedGame);
         setGames(updatedList);
@@ -937,7 +942,7 @@ export const App: React.FC = () => {
 
       {/* Game Detail & SteamGridDB Cover Picker Modal */}
       <GameDetailModal
-        game={selectedGameForDetails}
+        game={(selectedGameForDetails && games.find((g) => g.id === selectedGameForDetails.id)) || selectedGameForDetails}
         isOpen={isDetailModalOpen}
         onClose={() => setIsDetailModalOpen(false)}
         onLaunch={handleLaunchGame}

@@ -74,13 +74,14 @@ export function inferGameTitleFromPath(filePath: string): string {
     'game', 'shipping', 'launcher', 'client', 'play', 'start', 'main', 'run',
     'app', 'boot', 'win64', 'win32', 'loader', 'game_x64', 'game-x64', 'startgame',
     'ue4game', 'ue4game-win64-shipping', 'unitycrashhandler64', 'crashpad_handler',
-    'bootstrapper', 'updater', 'patcher', 'dedicated'
+    'bootstrapper', 'updater', 'patcher', 'dedicated', 'gamelaunchhelper', 'content'
   ]);
 
   const SKIP_FOLDERS = new Set([
     'bin', 'binaries', 'win64', 'win32', 'x64', 'x86', 'game', 'games', 'shipping',
     'release', 'app', 'retail', 'client', 'build', 'dist', 'standalone', 'engine',
-    'common', 'source', 'system', 'launcher', 'pc', 'ship'
+    'common', 'source', 'system', 'launcher', 'pc', 'ship', 'content', 'steamapps',
+    'xboxgames'
   ]);
 
   const lowerName = filenameWithoutExt.toLowerCase().replace(/[-_]+/g, '');
@@ -139,6 +140,20 @@ interface NormalizedVault {
   aliases: Record<string, string>;   // Alias key -> Canonical ID
 }
 
+const GENERIC_ALIAS_FOLDERS = new Set([
+  'content', 'bin', 'binaries', 'win64', 'win32', 'x64', 'x86', 'game', 'games',
+  'shipping', 'release', 'app', 'retail', 'client', 'build', 'dist', 'standalone',
+  'engine', 'common', 'source', 'system', 'launcher', 'pc', 'ship', 'steamapps',
+  'xboxgames'
+]);
+
+const GENERIC_ALIAS_EXES = new Set([
+  'gamelaunchhelper', 'game', 'shipping', 'launcher', 'client', 'play', 'start',
+  'main', 'run', 'app', 'boot', 'win64', 'win32', 'loader', 'gamex64', 'startgame',
+  'ue4game', 'ue4gamewin64shipping', 'unitycrashhandler64', 'crashpadhandler',
+  'bootstrapper', 'updater', 'patcher', 'dedicated'
+]);
+
 export class LibraryManager {
 
   // ── Permanent Normalized Metadata Vault ───────────────────────────────────
@@ -155,7 +170,9 @@ export class LibraryManager {
     if (!dir) return '';
     const clean = dir.replace(/\\/g, '/').replace(/\/+$/, '');
     const parts = clean.split('/');
-    return this.normalizeKey(parts[parts.length - 1] || '');
+    const base = this.normalizeKey(parts[parts.length - 1] || '');
+    if (!base || GENERIC_ALIAS_FOLDERS.has(base) || base.length <= 2) return '';
+    return base;
   }
 
   private getExeBase(exePath?: string): string {
@@ -163,13 +180,82 @@ export class LibraryManager {
     const clean = exePath.replace(/\\/g, '/').replace(/\/+$/, '');
     const parts = clean.split('/');
     const file = parts[parts.length - 1] || '';
-    return this.normalizeKey(file.replace(/\.exe$/i, ''));
+    const base = this.normalizeKey(file.replace(/\.exe$/i, ''));
+    if (
+      !base ||
+      GENERIC_ALIAS_EXES.has(base) ||
+      base.includes('shipping') ||
+      base.includes('crashhandler') ||
+      base.length <= 2
+    ) {
+      return '';
+    }
+    return base;
   }
 
   private getRelPathKey(dir?: string): string {
     if (!dir) return '';
     const noDrive = dir.replace(/^[a-z]:[\\/]/i, '').replace(/\\/g, '/').toLowerCase().trim();
     return this.normalizeKey(noDrive);
+  }
+
+  private doesTitleFitPath(title: string, g: Game): boolean {
+    if (!title) return false;
+    const stopWords = new Set([
+      'the', 'and', 'for', 'edition', 'game', 'year', 'complete', 'definitive',
+      'directors', 'cut', 'remastered', 'enhanced', 'goty'
+    ]);
+    const words = title
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w.length >= 3 && !stopWords.has(w));
+    if (words.length === 0) return true;
+    const haystack = `${g.installDir || ''} ${g.executablePath || ''} ${g.id || ''}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+    return words.some(w => haystack.includes(w));
+  }
+
+  private healCrossGameBleed(games: Game[]): { games: Game[]; healed: boolean } {
+    let healed = false;
+    const result = games.map(g => {
+      const gTitleNorm = this.normalizeKey(g.title);
+      const duplicatePeer = games.find(other => {
+        if (other.id === g.id) return false;
+        const sameTitle = gTitleNorm && this.normalizeKey(other.title) === gTitleNorm;
+        const sameSummary = Boolean(g.summary && other.summary && g.summary.length > 20 && g.summary === other.summary);
+        return sameTitle || sameSummary;
+      });
+      if (!duplicatePeer) return g;
+
+      const gFits = this.doesTitleFitPath(g.title, g);
+      const peerFits = this.doesTitleFitPath(duplicatePeer.title, duplicatePeer);
+      const inferredFromPath = inferGameTitleFromPath(g.installDir || g.executablePath || '');
+      const inferredNorm = this.normalizeKey(inferredFromPath);
+
+      const isBleedVictim =
+        (!gFits && peerFits) ||
+        (!gFits && inferredNorm && inferredNorm !== 'newgame' && inferredNorm !== gTitleNorm);
+
+      if (isBleedVictim && inferredFromPath && inferredFromPath !== 'New Game') {
+        healed = true;
+        return {
+          ...g,
+          title: inferredFromPath,
+          developer: undefined,
+          publisher: undefined,
+          releaseDate: undefined,
+          rating: undefined,
+          ratingDesc: undefined,
+          genres: undefined,
+          summary: undefined,
+        };
+      }
+      return g;
+    });
+
+    return { games: result, healed };
   }
 
   private getVault(): NormalizedVault {
@@ -352,7 +438,12 @@ export class LibraryManager {
       if (data) {
         const parsed = JSON.parse(data);
         if (Array.isArray(parsed)) {
-          return filterRealGamesOnly(parsed).filter(g => !hiddenIds.has(g.id));
+          const filtered = filterRealGamesOnly(parsed).filter(g => !hiddenIds.has(g.id));
+          const { games: healedGames, healed } = this.healCrossGameBleed(filtered);
+          if (healed) {
+            this.saveGames(healedGames);
+          }
+          return healedGames;
         }
       }
     } catch (e) {
@@ -373,6 +464,7 @@ export class LibraryManager {
           title: g.title,
           isFavorite: g.isFavorite,
           coverUrl: g.coverUrl,
+          squareCoverUrl: g.squareCoverUrl,
           heroUrl: g.heroUrl,
           logoUrl: g.logoUrl,
           summary: g.summary,
@@ -449,6 +541,26 @@ export class LibraryManager {
       // Start from the in-memory saved state if available (highest priority),
       // then fall back to the persistent metadata vault (survives disconnects).
       if (old) {
+        const oldTitleNorm = this.normalizeKey(old.title);
+        const gameTitleNorm = this.normalizeKey(game.title);
+        const bledFromAnotherGame =
+          oldTitleNorm !== gameTitleNorm &&
+          (foundGames.some(f => f.id !== game.id && this.normalizeKey(f.title) === oldTitleNorm) ||
+            existing.some(e => e.id !== game.id && Boolean(e.summary && old.summary && e.summary.length > 20 && e.summary === old.summary)));
+
+        if (bledFromAnotherGame) {
+          return {
+            ...game,
+            isFavorite: old.isFavorite,
+            playTimeMinutes: Math.max(game.playTimeMinutes, old.playTimeMinutes),
+            lastPlayed: old.lastPlayed || game.lastPlayed,
+            coverUrl: old.coverUrl || game.coverUrl,
+            squareCoverUrl: old.squareCoverUrl || game.squareCoverUrl,
+            heroUrl: old.heroUrl || game.heroUrl,
+            logoUrl: old.logoUrl || game.logoUrl,
+          };
+        }
+
         return {
           ...game,
           title: old.title || game.title,
@@ -456,6 +568,7 @@ export class LibraryManager {
           playTimeMinutes: Math.max(game.playTimeMinutes, old.playTimeMinutes),
           lastPlayed: old.lastPlayed || game.lastPlayed,
           coverUrl: old.coverUrl || game.coverUrl,
+          squareCoverUrl: old.squareCoverUrl || game.squareCoverUrl,
           heroUrl: old.heroUrl || game.heroUrl,
           logoUrl: old.logoUrl || game.logoUrl,
           summary: old.summary || game.summary,
@@ -472,7 +585,8 @@ export class LibraryManager {
       return this.applyMetaCache(game, vault);
     });
 
-    const cleanMerged = filterRealGamesOnly(merged).filter(g => !hiddenIds.has(g.id));
+    const { games: healedMerged } = this.healCrossGameBleed(merged);
+    const cleanMerged = filterRealGamesOnly(healedMerged).filter(g => !hiddenIds.has(g.id));
     this.saveGames(cleanMerged);
     onProgress?.(`Scan complete. Loaded ${cleanMerged.length} verified games from host system.`);
     return cleanMerged;

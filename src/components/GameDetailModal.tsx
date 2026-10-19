@@ -147,21 +147,62 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     coverFocusAreaRef.current = coverFocusArea;
   }, [coverFocusArea]);
 
+  const syncFormToGame = (target: Game) => {
+    const nextEdits = {
+      editTitle: target.title || '',
+      editDeveloper: target.developer || '',
+      editPublisher: target.publisher || '',
+      editReleaseDate: target.releaseDate || '',
+      editRating: target.rating !== undefined ? String(target.rating) : '',
+      editGenres: target.genres?.join(', ') || '',
+      editSummary: target.summary || '',
+    };
+    manualEditsRef.current = nextEdits;
+    gameRef.current = target;
+    setCustomExePath(target.executablePath || '');
+    setCustomLaunchUri(target.launchUri || '');
+    setEditTitle(nextEdits.editTitle);
+    setSearchTitle(nextEdits.editTitle);
+    setEditDeveloper(nextEdits.editDeveloper);
+    setEditPublisher(nextEdits.editPublisher);
+    setEditReleaseDate(nextEdits.editReleaseDate);
+    setEditRating(nextEdits.editRating);
+    setEditGenres(nextEdits.editGenres);
+    setEditSummary(nextEdits.editSummary);
+    setMetadataSaveMsg('');
+  };
+
   useEffect(() => {
     gameRef.current = game;
     if (game && prevSyncedGameIdRef.current !== game.id) {
       prevSyncedGameIdRef.current = game.id;
-      setCustomExePath(game.executablePath || '');
-      setCustomLaunchUri(game.launchUri || '');
-      setEditTitle(game.title || '');
-      setSearchTitle(game.title || '');
-      setEditDeveloper(game.developer || '');
-      setEditPublisher(game.publisher || '');
-      setEditReleaseDate(game.releaseDate || '');
-      setEditRating(game.rating !== undefined ? String(game.rating) : '');
-      setEditGenres(game.genres?.join(', ') || '');
-      setEditSummary(game.summary || '');
-      setMetadataSaveMsg('');
+      syncFormToGame(game);
+    } else if (game) {
+      // Backfill blank form fields if background enrichment updated the active game
+      if (isBlankMeta(manualEditsRef.current.editDeveloper) && game.developer) {
+        manualEditsRef.current.editDeveloper = game.developer;
+        setEditDeveloper(game.developer);
+      }
+      if (isBlankMeta(manualEditsRef.current.editPublisher) && game.publisher) {
+        manualEditsRef.current.editPublisher = game.publisher;
+        setEditPublisher(game.publisher);
+      }
+      if (isBlankMeta(manualEditsRef.current.editReleaseDate) && game.releaseDate) {
+        manualEditsRef.current.editReleaseDate = game.releaseDate;
+        setEditReleaseDate(game.releaseDate);
+      }
+      if (!manualEditsRef.current.editRating.trim() && game.rating !== undefined) {
+        manualEditsRef.current.editRating = String(game.rating);
+        setEditRating(String(game.rating));
+      }
+      if (!manualEditsRef.current.editGenres.trim() && game.genres && game.genres.length > 0) {
+        manualEditsRef.current.editGenres = game.genres.join(', ');
+        setEditGenres(game.genres.join(', '));
+      }
+      if (isBlankMeta(manualEditsRef.current.editSummary) && game.summary) {
+        manualEditsRef.current.editSummary = game.summary;
+        setEditSummary(game.summary);
+      }
     }
   }, [game]);
 
@@ -169,12 +210,12 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     if (isOpen && game) {
       const gameKey = game.id;
       if (prevOpenGameRef.current !== gameKey) {
-        setSearchTitle(game.title);
-        setEditTitle(game.title);
+        prevOpenGameRef.current = gameKey;
+        prevSyncedGameIdRef.current = gameKey;
+        syncFormToGame(game);
         setShowCustomUrlInput(false);
         setCustomCoverInput('');
-        setCustomExePath(game.executablePath || '');
-        setCustomLaunchUri(game.launchUri || '');
+        setCustomArtUrl('');
         setSaveSuccessMsg(false);
         setFetchedGrids([]);
         setFetchedSquareCovers([]);
@@ -182,7 +223,6 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         setFetchedLogos([]);
         setMetadataCandidates([]);
         setStatusMsg('');
-        prevOpenGameRef.current = gameKey;
         fetchGenRef.current += 1;
         fetchCovers(game.title, game);
       } else if ((activeTab === 'covers' || activeTab === 'metadata') && fetchedGrids.length === 0 && fetchedSquareCovers.length === 0 && fetchedHeroes.length === 0 && fetchedLogos.length === 0 && metadataCandidates.length === 0) {
@@ -507,8 +547,16 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [confirmAction]);
 
+  const getCurrentGame = (): Game | null => {
+    if (!game) return gameRef.current;
+    if (gameRef.current && gameRef.current.id === game.id) {
+      return gameRef.current;
+    }
+    return game;
+  };
+
   function commitManualEdits(base?: Game): Game | null {
-    const current = base || gameRef.current || game;
+    const current = base || getCurrentGame();
     if (!current) return null;
     const m = manualEditsRef.current;
     const parsedGenres = m.editGenres
@@ -535,15 +583,15 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   }
 
   async function fetchCovers(customQuery?: string, baseGame?: Game) {
-    const committedBase = commitManualEdits(baseGame);
-    const source = committedBase || baseGame || gameRef.current || game;
+    const source = baseGame || getCurrentGame();
     if (!source) return;
     const m = manualEditsRef.current;
-    const query = (customQuery || m.editTitle || searchTitle || source.title).trim();
+    const useBaseDirectly = Boolean(baseGame);
+    const query = (customQuery || (useBaseDirectly ? source.title : m.editTitle) || searchTitle || source.title).trim();
     if (!query) return;
 
-    const devHint = (m.editDeveloper || source.developer || '').trim();
-    const pubHint = (m.editPublisher || source.publisher || '').trim();
+    const devHint = (useBaseDirectly ? (source.developer || '') : (m.editDeveloper || source.developer || '')).trim();
+    const pubHint = (useBaseDirectly ? (source.publisher || '') : (m.editPublisher || source.publisher || '')).trim();
 
     const requestId = ++fetchGenRef.current;
     setIsLoadingCovers(true);
@@ -554,8 +602,9 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         developer: !isBlankMeta(devHint) ? devHint : undefined,
         publisher: !isBlankMeta(pubHint) ? pubHint : undefined,
       });
-      // Ignore stale responses from older title searches
+      // Ignore stale responses from older title searches or previous games
       if (requestId !== fetchGenRef.current) return;
+      if (gameRef.current && gameRef.current.id !== source.id) return;
 
       setFetchedGrids(assets.covers);
       setFetchedSquareCovers(assets.squareCovers || []);
@@ -570,16 +619,61 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
       if (assets.metadata || assets.covers.length > 0 || (assets.squareCovers && assets.squareCovers.length > 0) || assets.heroes.length > 0 || assets.logos.length > 0) {
         const meta = assets.metadata;
         const latest = gameRef.current && gameRef.current.id === source.id ? gameRef.current : source;
+        const liveEdits = manualEditsRef.current;
         // Always keep the user's typed/renamed title — never adopt a store's sequel guess
-        const nextTitle = (customQuery || m.editTitle || latest.title || '').trim() || latest.title;
+        const nextTitle = (customQuery || liveEdits.editTitle || latest.title || '').trim() || latest.title;
         const metaFitsQuery = !meta?.title || isCloseTitleMatch(nextTitle, meta.title);
         // Only fill in form input values if currently blank so user can inspect and choose to save
-        if (isBlankMeta(m.editDeveloper) && metaFitsQuery && meta?.developer) setEditDeveloper(meta.developer);
-        if (isBlankMeta(m.editPublisher) && metaFitsQuery && (meta?.publisher || meta?.developer)) setEditPublisher(meta.publisher || meta.developer || '');
-        if (isBlankMeta(m.editReleaseDate) && metaFitsQuery && meta?.releaseDate) setEditReleaseDate(meta.releaseDate);
-        if (!m.editRating.trim() && metaFitsQuery && meta?.rating !== undefined) setEditRating(String(meta.rating));
-        if (!m.editGenres.trim() && metaFitsQuery && meta?.genres && meta.genres.length > 0) setEditGenres(meta.genres.join(', '));
-        if (isBlankMeta(m.editSummary) && metaFitsQuery && meta?.summary) setEditSummary(meta.summary);
+        if (isBlankMeta(liveEdits.editDeveloper) && metaFitsQuery && meta?.developer) {
+          manualEditsRef.current.editDeveloper = meta.developer;
+          setEditDeveloper(meta.developer);
+        }
+        if (isBlankMeta(liveEdits.editPublisher) && metaFitsQuery && (meta?.publisher || meta?.developer)) {
+          const pubVal = meta.publisher || meta.developer || '';
+          manualEditsRef.current.editPublisher = pubVal;
+          setEditPublisher(pubVal);
+        }
+        if (isBlankMeta(liveEdits.editReleaseDate) && metaFitsQuery && meta?.releaseDate) {
+          manualEditsRef.current.editReleaseDate = meta.releaseDate;
+          setEditReleaseDate(meta.releaseDate);
+        }
+        if (!liveEdits.editRating.trim() && metaFitsQuery && meta?.rating !== undefined) {
+          manualEditsRef.current.editRating = String(meta.rating);
+          setEditRating(String(meta.rating));
+        }
+        if (!liveEdits.editGenres.trim() && metaFitsQuery && meta?.genres && meta.genres.length > 0) {
+          manualEditsRef.current.editGenres = meta.genres.join(', ');
+          setEditGenres(meta.genres.join(', '));
+        }
+        if (isBlankMeta(liveEdits.editSummary) && metaFitsQuery && meta?.summary) {
+          manualEditsRef.current.editSummary = meta.summary;
+          setEditSummary(meta.summary);
+        }
+
+        // Also backfill missing metadata fields on the game record itself if currently blank
+        if (metaFitsQuery && meta) {
+          const needsDev = isBlankMeta(latest.developer) && Boolean(meta.developer);
+          const needsPub = isBlankMeta(latest.publisher) && Boolean(meta.publisher || meta.developer);
+          const needsRel = isBlankMeta(latest.releaseDate) && Boolean(meta.releaseDate);
+          const needsSum = isBlankMeta(latest.summary) && Boolean(meta.summary);
+          const needsRat = latest.rating === undefined && meta.rating !== undefined;
+          const needsGen = (!latest.genres || latest.genres.length === 0) && Boolean(meta.genres && meta.genres.length > 0);
+
+          if (needsDev || needsPub || needsRel || needsSum || needsRat || needsGen) {
+            const backfilled: Game = {
+              ...latest,
+              developer: needsDev ? meta.developer : latest.developer,
+              publisher: needsPub ? (meta.publisher || meta.developer) : latest.publisher,
+              releaseDate: needsRel ? meta.releaseDate : latest.releaseDate,
+              summary: needsSum ? meta.summary : latest.summary,
+              rating: needsRat ? meta.rating : latest.rating,
+              ratingDesc: (!latest.ratingDesc && meta.ratingDesc) ? meta.ratingDesc : latest.ratingDesc,
+              genres: needsGen ? meta.genres : latest.genres,
+            };
+            gameRef.current = backfilled;
+            detailActionsRef.current.onUpdateGame(backfilled);
+          }
+        }
 
         setStatusMsg(
           metaFitsQuery
@@ -601,8 +695,8 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   }
 
   const handleApplyCandidate = (cand: ScrapedGameMetadata) => {
-    if (!game) return;
-    const current = gameRef.current || game;
+    const current = getCurrentGame();
+    if (!current) return;
     const newTitle = cand.title || editTitle.trim() || current.title;
     const newDev = cand.developer || current.developer;
     const newPub = cand.publisher || cand.developer || current.publisher;
@@ -620,6 +714,16 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     setEditRating(newRating !== undefined ? String(newRating) : '');
     setEditGenres(newGenres?.join(', ') || '');
     setEditSummary(newSummary || '');
+
+    manualEditsRef.current = {
+      editTitle: newTitle,
+      editDeveloper: newDev || '',
+      editPublisher: newPub || '',
+      editReleaseDate: newRel || '',
+      editRating: newRating !== undefined ? String(newRating) : '',
+      editGenres: newGenres?.join(', ') || '',
+      editSummary: newSummary || '',
+    };
 
     const updatedGame: Game = {
       ...current,
@@ -643,8 +747,8 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   };
 
   const handleSaveManualMetadata = () => {
-    if (!game) return;
-    const current = gameRef.current || game;
+    const current = getCurrentGame();
+    if (!current) return;
     const parsedGenres = editGenres
       .split(',')
       .map((g) => g.trim())
@@ -684,9 +788,10 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   };
 
   const handleRenameAndSearch = (overrideTitle?: string) => {
+    const current = getCurrentGame();
     const raw = typeof overrideTitle === 'string' ? overrideTitle : (searchTitle || editTitle);
     const cleanTitle = raw.trim();
-    if (!cleanTitle || !game) return;
+    if (!cleanTitle || !current) return;
     setSearchTitle(cleanTitle);
     setEditTitle(cleanTitle);
     manualEditsRef.current = {
@@ -698,7 +803,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     setFetchedSquareCovers([]);
     setFetchedHeroes([]);
     setFetchedLogos([]);
-    const committed = commitManualEdits({ ...(gameRef.current || game), title: cleanTitle });
+    const committed = commitManualEdits({ ...current, title: cleanTitle });
     if (committed) {
       onUpdateGame(committed);
       fetchCovers(cleanTitle, committed);
@@ -706,7 +811,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   };
 
   const applyArtwork = (url: string) => {
-    const latest = gameRef.current || game;
+    const latest = getCurrentGame();
     if (!latest) return;
     let updated: Game = latest;
     if (artworkSubTab === 'covers') {
@@ -727,7 +832,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   };
 
   const handleClearArtwork = () => {
-    const latest = gameRef.current || game;
+    const latest = getCurrentGame();
     if (!latest) return;
     let updated: Game = latest;
     if (artworkSubTab === 'covers') {
