@@ -101,7 +101,7 @@ export const GameCard: React.FC<GameCardProps> = ({
           key={displayImage}
           className="absolute inset-0 bg-cover bg-center transition-transform duration-500 ease-out group-hover:scale-[1.04]"
           style={{
-            backgroundImage: `url(${displayImage})`,
+            backgroundImage: `url("${displayImage}")`,
           }}
         />
       ) : (

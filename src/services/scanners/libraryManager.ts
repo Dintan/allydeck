@@ -155,6 +155,7 @@ const GENERIC_ALIAS_EXES = new Set([
 ]);
 
 export class LibraryManager {
+  private memoryGames: Game[] | null = null;
 
   // ── Permanent Normalized Metadata Vault ───────────────────────────────────
   // Stores the full GameMeta record ONCE per canonical ID, with lightweight
@@ -434,13 +435,48 @@ export class LibraryManager {
       localStorage.removeItem('allydeck_library');
 
       const hiddenIds = new Set(this.getHiddenGameIds());
+      if (this.memoryGames && this.memoryGames.length > 0) {
+        return filterRealGamesOnly(this.memoryGames)
+          .filter(g => !hiddenIds.has(g.id))
+          .map(g => ({ ...g }));
+      }
+
       const data = localStorage.getItem(STORAGE_KEY);
       if (data) {
         const parsed = JSON.parse(data);
         if (Array.isArray(parsed)) {
-          const filtered = filterRealGamesOnly(parsed).filter(g => !hiddenIds.has(g.id));
-          const { games: healedGames, healed } = this.healCrossGameBleed(filtered);
-          if (healed) {
+          const vault = this.getVault();
+          let recoveredFromVault = false;
+          const withVaultRecovery = filterRealGamesOnly(parsed)
+            .filter(g => !hiddenIds.has(g.id))
+            .map(g => {
+              const vm = vault.data[g.id];
+              if (!vm) return g;
+              const nextSquare = g.squareCoverUrl || vm.squareCoverUrl;
+              const nextCover = g.coverUrl || vm.coverUrl;
+              const nextHero = g.heroUrl || vm.heroUrl;
+              const nextLogo = g.logoUrl || vm.logoUrl;
+              if (
+                nextSquare !== g.squareCoverUrl ||
+                nextCover !== g.coverUrl ||
+                nextHero !== g.heroUrl ||
+                nextLogo !== g.logoUrl
+              ) {
+                recoveredFromVault = true;
+                return {
+                  ...g,
+                  squareCoverUrl: nextSquare,
+                  coverUrl: nextCover,
+                  heroUrl: nextHero,
+                  logoUrl: nextLogo,
+                };
+              }
+              return g;
+            });
+
+          const { games: healedGames, healed } = this.healCrossGameBleed(withVaultRecovery);
+          this.memoryGames = healedGames.map(g => ({ ...g }));
+          if (healed || recoveredFromVault) {
             this.saveGames(healedGames);
           }
           return healedGames;
@@ -449,24 +485,40 @@ export class LibraryManager {
     } catch (e) {
       console.error('Failed to load games from storage', e);
     }
-    return [];
+    return this.memoryGames ? this.memoryGames.map(g => ({ ...g })) : [];
   }
 
   public saveGames(games: Game[]): void {
+    const clean = filterRealGamesOnly(games);
+    this.memoryGames = clean.map(g => ({ ...g }));
+
+    // 1. Always write primary library list first so active games & squareCoverUrl persist
     try {
-      const clean = filterRealGamesOnly(games);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+    } catch (e) {
+      console.warn('Primary STORAGE_KEY quota tight, freeing space from vault cache first...', e);
+      try {
+        localStorage.removeItem(META_CACHE_KEY);
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
+      } catch (e2) {
+        console.error('Failed to save games to primary storage', e2);
+      }
+    }
+
+    // 2. Seed metadata vault (omitting huge raw base64 strings > 120KB from duplicate vault copy so localStorage stays lean)
+    try {
       const vault = this.getVault();
-      
-      // Batch seed metadata vault
+      const compactUrl = (u?: string) => (u && u.startsWith('data:image/') && u.length > 120000 ? undefined : u);
+
       for (const g of clean) {
         const canonicalId = g.id;
         vault.data[canonicalId] = {
           title: g.title,
           isFavorite: g.isFavorite,
-          coverUrl: g.coverUrl,
-          squareCoverUrl: g.squareCoverUrl,
-          heroUrl: g.heroUrl,
-          logoUrl: g.logoUrl,
+          coverUrl: compactUrl(g.coverUrl) || vault.data[canonicalId]?.coverUrl,
+          squareCoverUrl: compactUrl(g.squareCoverUrl) || vault.data[canonicalId]?.squareCoverUrl,
+          heroUrl: compactUrl(g.heroUrl) || vault.data[canonicalId]?.heroUrl,
+          logoUrl: compactUrl(g.logoUrl) || vault.data[canonicalId]?.logoUrl,
           summary: g.summary,
           developer: g.developer,
           publisher: g.publisher,
@@ -494,15 +546,13 @@ export class LibraryManager {
       }
 
       localStorage.setItem(META_CACHE_KEY, JSON.stringify(vault));
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(clean));
     } catch (e) {
-      console.error('Failed to save games to storage', e);
+      console.warn('Metadata vault secondary cache skipped due to storage quota', e);
     }
   }
 
   public async scanAll(settings: ScannerSettings, onProgress?: (status: string) => void): Promise<Game[]> {
-    const existing = this.getSavedGames();
-    const existingMap = new Map(existing.map(g => [g.id, g]));
+    const initialExisting = this.getSavedGames();
     const hiddenIds = new Set(this.getHiddenGameIds());
     let foundGames: Game[] = [];
     let scanSuccess = false;
@@ -527,10 +577,16 @@ export class LibraryManager {
       console.warn('Native API scan failed', e);
     }
 
+    // Re-read saved games AFTER the async scan completes so any artwork/metadata
+    // uploaded by the user while the scan was running is never overwritten!
+    const existing = this.getSavedGames();
+    const existingList = existing.length > 0 ? existing : initialExisting;
+    const existingMap = new Map(existingList.map(g => [g.id, g]));
+
     // Safety: if the scan failed to connect or returned an error, preserve existing library!
-    if (!scanSuccess && existing.length > 0) {
-      onProgress?.(`Scanner connection issue. Preserved ${existing.length} existing games.`);
-      return existing;
+    if (!scanSuccess && existingList.length > 0) {
+      onProgress?.(`Scanner connection issue. Preserved ${existingList.length} existing games.`);
+      return existingList;
     }
 
     // Restore metadata from the permanent vault for ALL found games,
@@ -538,6 +594,7 @@ export class LibraryManager {
     const vault = this.getVault();
     const merged: Game[] = foundGames.map(game => {
       const old = existingMap.get(game.id);
+      const vm = vault.data[game.id];
       // Start from the in-memory saved state if available (highest priority),
       // then fall back to the persistent metadata vault (survives disconnects).
       if (old) {
@@ -546,7 +603,7 @@ export class LibraryManager {
         const bledFromAnotherGame =
           oldTitleNorm !== gameTitleNorm &&
           (foundGames.some(f => f.id !== game.id && this.normalizeKey(f.title) === oldTitleNorm) ||
-            existing.some(e => e.id !== game.id && Boolean(e.summary && old.summary && e.summary.length > 20 && e.summary === old.summary)));
+            existingList.some(e => e.id !== game.id && Boolean(e.summary && old.summary && e.summary.length > 20 && e.summary === old.summary)));
 
         if (bledFromAnotherGame) {
           return {
@@ -554,10 +611,10 @@ export class LibraryManager {
             isFavorite: old.isFavorite,
             playTimeMinutes: Math.max(game.playTimeMinutes, old.playTimeMinutes),
             lastPlayed: old.lastPlayed || game.lastPlayed,
-            coverUrl: old.coverUrl || game.coverUrl,
-            squareCoverUrl: old.squareCoverUrl || game.squareCoverUrl,
-            heroUrl: old.heroUrl || game.heroUrl,
-            logoUrl: old.logoUrl || game.logoUrl,
+            coverUrl: old.coverUrl || vm?.coverUrl || game.coverUrl,
+            squareCoverUrl: old.squareCoverUrl || vm?.squareCoverUrl || game.squareCoverUrl,
+            heroUrl: old.heroUrl || vm?.heroUrl || game.heroUrl,
+            logoUrl: old.logoUrl || vm?.logoUrl || game.logoUrl,
           };
         }
 
@@ -567,10 +624,10 @@ export class LibraryManager {
           isFavorite: old.isFavorite,
           playTimeMinutes: Math.max(game.playTimeMinutes, old.playTimeMinutes),
           lastPlayed: old.lastPlayed || game.lastPlayed,
-          coverUrl: old.coverUrl || game.coverUrl,
-          squareCoverUrl: old.squareCoverUrl || game.squareCoverUrl,
-          heroUrl: old.heroUrl || game.heroUrl,
-          logoUrl: old.logoUrl || game.logoUrl,
+          coverUrl: old.coverUrl || vm?.coverUrl || game.coverUrl,
+          squareCoverUrl: old.squareCoverUrl || vm?.squareCoverUrl || game.squareCoverUrl,
+          heroUrl: old.heroUrl || vm?.heroUrl || game.heroUrl,
+          logoUrl: old.logoUrl || vm?.logoUrl || game.logoUrl,
           summary: old.summary || game.summary,
           developer: old.developer || game.developer,
           publisher: old.publisher || game.publisher,

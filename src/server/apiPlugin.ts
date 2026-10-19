@@ -2,6 +2,7 @@ import { Plugin } from 'vite';
 import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { hardwareDaemon } from './hardwareDaemon';
 import { 
   getMountedDrives,
@@ -21,6 +22,13 @@ import { searchStoreArtwork } from './metadataProviders';
 
 
 export function nativeScannerPlugin(): Plugin {
+  const customArtworkDir = path.join(os.homedir(), '.allydeck', 'custom-artwork');
+  try {
+    if (!fs.existsSync(customArtworkDir)) {
+      fs.mkdirSync(customArtworkDir, { recursive: true });
+    }
+  } catch {}
+
   return {
     name: 'allydeck-native-scanners',
     configureServer(server) {
@@ -42,6 +50,88 @@ export function nativeScannerPlugin(): Plugin {
         }
 
         const url = req.url || '';
+
+        // 0. Serve persisted custom artwork from disk: GET /custom-artwork/:filename
+        if (url.startsWith('/custom-artwork/') && req.method === 'GET') {
+          try {
+            const cleanUrl = url.split('?')[0];
+            const safeFile = path.basename(decodeURIComponent(cleanUrl));
+            const artPath = path.join(customArtworkDir, safeFile);
+            if (fs.existsSync(artPath) && fs.statSync(artPath).isFile()) {
+              const ext = path.extname(artPath).toLowerCase();
+              const mime =
+                ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' :
+                ext === '.webp' ? 'image/webp' :
+                ext === '.gif' ? 'image/gif' :
+                ext === '.svg' ? 'image/svg+xml' : 'image/png';
+              res.setHeader('Content-Type', mime);
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+              res.end(fs.readFileSync(artPath));
+              return;
+            }
+            res.statusCode = 404;
+            res.end('Artwork Not Found');
+          } catch (err: any) {
+            res.statusCode = 500;
+            res.end(err.message);
+          }
+          return;
+        }
+
+        // 0b. Persist uploaded custom artwork to disk: POST /api/artwork/upload
+        if (url === '/api/artwork/upload' && req.method === 'POST') {
+          let body = '';
+          req.on('data', (chunk) => { body += chunk; });
+          req.on('end', () => {
+            try {
+              const { gameId, slot, dataUrl } = body ? JSON.parse(body) : {};
+              if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, error: 'Invalid image dataUrl' }));
+                return;
+              }
+              const match = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+              if (!match) {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, error: 'Malformed base64 image' }));
+                return;
+              }
+              const mimeSub = match[1].toLowerCase();
+              const ext =
+                mimeSub === 'jpeg' || mimeSub === 'jpg' ? 'jpg' :
+                mimeSub === 'webp' ? 'webp' :
+                mimeSub === 'gif' ? 'gif' :
+                mimeSub === 'svg+xml' ? 'svg' : 'png';
+              const safeId = String(gameId || 'game').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+              const safeSlot = String(slot || 'art').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
+              const prefix = `${safeId}_${safeSlot}_`;
+
+              if (!fs.existsSync(customArtworkDir)) {
+                fs.mkdirSync(customArtworkDir, { recursive: true });
+              }
+              try {
+                for (const existingFile of fs.readdirSync(customArtworkDir)) {
+                  if (existingFile.startsWith(prefix)) {
+                    fs.unlinkSync(path.join(customArtworkDir, existingFile));
+                  }
+                }
+              } catch {}
+
+              const filename = `${prefix}${Date.now()}.${ext}`;
+              const fullPath = path.join(customArtworkDir, filename);
+              fs.writeFileSync(fullPath, Buffer.from(match[2], 'base64'));
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, url: `/custom-artwork/${filename}` }));
+            } catch (err: any) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+          });
+          return;
+        }
 
         // 1. Get Mounted Windows Drives: GET /api/drives
         if (url === '/api/drives' && req.method === 'GET') {

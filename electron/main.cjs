@@ -41,7 +41,14 @@ function startEmbeddedBackend(port = 3456) {
   return new Promise((resolve) => {
     const express = require('express');
     const serverApp = express();
-    serverApp.use(express.json());
+    serverApp.use(express.json({ limit: '25mb' }));
+
+    const customArtworkDir = path.join(os.homedir(), '.allydeck', 'custom-artwork');
+    try {
+      if (!fs.existsSync(customArtworkDir)) {
+        fs.mkdirSync(customArtworkDir, { recursive: true });
+      }
+    } catch {}
 
     // ── Cross-origin guard ─────────────────────────────────────────────────
     // The API can execute arbitrary launch URIs and write power limits, so all
@@ -63,6 +70,49 @@ function startEmbeddedBackend(port = 3456) {
         return;
       }
       next();
+    });
+
+    // Persist uploaded custom artwork to disk so localStorage never overflows 5MB
+    serverApp.post('/api/artwork/upload', (req, res) => {
+      try {
+        const { gameId, slot, dataUrl } = req.body || {};
+        if (!dataUrl || typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+          return res.status(400).json({ success: false, error: 'Invalid image dataUrl' });
+        }
+        const match = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+        if (!match) {
+          return res.status(400).json({ success: false, error: 'Malformed base64 image' });
+        }
+        const mimeSub = match[1].toLowerCase();
+        const ext =
+          mimeSub === 'jpeg' || mimeSub === 'jpg' ? 'jpg' :
+          mimeSub === 'webp' ? 'webp' :
+          mimeSub === 'gif' ? 'gif' :
+          mimeSub === 'svg+xml' ? 'svg' : 'png';
+        const safeId = String(gameId || 'game').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+        const safeSlot = String(slot || 'art').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 24);
+        const prefix = `${safeId}_${safeSlot}_`;
+
+        if (!fs.existsSync(customArtworkDir)) {
+          fs.mkdirSync(customArtworkDir, { recursive: true });
+        }
+        // Remove previous custom art for this exact game + slot
+        try {
+          for (const existingFile of fs.readdirSync(customArtworkDir)) {
+            if (existingFile.startsWith(prefix)) {
+              fs.unlinkSync(path.join(customArtworkDir, existingFile));
+            }
+          }
+        } catch {}
+
+        const filename = `${prefix}${Date.now()}.${ext}`;
+        const fullPath = path.join(customArtworkDir, filename);
+        fs.writeFileSync(fullPath, Buffer.from(match[2], 'base64'));
+        res.json({ success: true, url: `/custom-artwork/${filename}` });
+      } catch (err) {
+        console.error('[Artwork Upload Error]', err);
+        res.status(500).json({ success: false, error: err.message });
+      }
     });
 
     // Import and register server API routes
@@ -389,6 +439,8 @@ function startEmbeddedBackend(port = 3456) {
       '.png': 'image/png',
       '.jpg': 'image/jpeg',
       '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.gif': 'image/gif',
       '.svg': 'image/svg+xml',
       '.ico': 'image/x-icon',
       '.woff2': 'font/woff2',
@@ -399,6 +451,17 @@ function startEmbeddedBackend(port = 3456) {
     serverApp.use((req, res) => {
       try {
         let reqPath = req.path;
+        if (reqPath && reqPath.startsWith('/custom-artwork/')) {
+          const safeFile = path.basename(decodeURIComponent(reqPath));
+          const artPath = path.join(customArtworkDir, safeFile);
+          if (fs.existsSync(artPath) && fs.statSync(artPath).isFile()) {
+            const ext = path.extname(artPath).toLowerCase();
+            res.setHeader('Content-Type', MIME_TYPES[ext] || 'image/png');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            return res.end(fs.readFileSync(artPath));
+          }
+          return res.status(404).send('Artwork Not Found');
+        }
         if (reqPath === '/' || !reqPath) reqPath = '/index.html';
         let filePath = path.join(distPath, reqPath);
 

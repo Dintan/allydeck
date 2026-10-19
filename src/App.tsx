@@ -298,6 +298,50 @@ export const App: React.FC = () => {
         console.warn('Could not query drives dynamically', e);
       }
 
+      // 1b. Offload any existing inline data:image/ URLs in localStorage to disk (/custom-artwork/...)
+      try {
+        const currentSaved = libraryManager.getSavedGames();
+        let migratedAny = false;
+        const slots: Array<'coverUrl' | 'squareCoverUrl' | 'heroUrl' | 'logoUrl'> = [
+          'coverUrl',
+          'squareCoverUrl',
+          'heroUrl',
+          'logoUrl',
+        ];
+        for (const g of currentSaved) {
+          let updatedG: Game | null = null;
+          for (const slot of slots) {
+            const val = g[slot];
+            if (typeof val === 'string' && val.startsWith('data:image/')) {
+              try {
+                const res = await fetch('/api/artwork/upload', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ gameId: g.id, slot, dataUrl: val }),
+                });
+                if (res.ok) {
+                  const json = await res.json();
+                  if (json.success && json.url) {
+                    updatedG = { ...(updatedG || g), [slot]: json.url };
+                  }
+                }
+              } catch {
+                // Keep existing dataUrl if server isn't reachable
+              }
+            }
+          }
+          if (updatedG) {
+            libraryManager.updateGame(updatedG);
+            migratedAny = true;
+          }
+        }
+        if (migratedAny) {
+          setGames(libraryManager.getSavedGames());
+        }
+      } catch {
+        // Ignore migration errors
+      }
+
       // 2. Scan host system with dynamic drives
       setIsScanning(true);
       try {
@@ -463,7 +507,7 @@ export const App: React.FC = () => {
           ratingDesc: latestSaved.ratingDesc || m?.ratingDesc,
           genres: (latestSaved.genres && latestSaved.genres.length > 0) ? latestSaved.genres : (m?.genres || []),
           coverUrl: latestSaved.coverUrl || m?.coverUrl || res.covers[0]?.url,
-          squareCoverUrl: latestSaved.squareCoverUrl || res.squareCovers?.[0]?.url,
+          squareCoverUrl: latestSaved.squareCoverUrl,
           heroUrl: latestSaved.heroUrl || m?.heroUrl || res.heroes[0]?.url,
           logoUrl: latestSaved.logoUrl || m?.logoUrl || res.logos[0]?.url,
         };
@@ -952,6 +996,7 @@ export const App: React.FC = () => {
         steamGridDbKey={settings.metadata.steamGridDbApiKey}
         metadataSettings={settings.metadata}
         hardware={hardware}
+        cardShape={settings.layout?.cardShape || 'vertical'}
       />
 
       {/* Settings & Windows FSE Shell Configuration Modal */}

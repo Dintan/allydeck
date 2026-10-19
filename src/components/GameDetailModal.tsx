@@ -22,6 +22,7 @@ interface GameDetailModalProps {
   steamGridDbKey: string;
   metadataSettings?: MetadataSettings;
   hardware?: HardwareState;
+  cardShape?: 'vertical' | 'square';
 }
 
 export const GameDetailModal: React.FC<GameDetailModalProps> = ({
@@ -35,9 +36,12 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   steamGridDbKey,
   metadataSettings,
   hardware,
+  cardShape = 'vertical',
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'covers' | 'metadata' | 'launch'>('overview');
-  const [artworkSubTab, setArtworkSubTab] = useState<'covers' | 'squareCovers' | 'heroes' | 'logos'>('covers');
+  const [artworkSubTab, setArtworkSubTab] = useState<'covers' | 'squareCovers' | 'heroes' | 'logos'>(
+    cardShape === 'square' ? 'squareCovers' : 'covers'
+  );
   const [fetchedGrids, setFetchedGrids] = useState<SteamGridImage[]>([]);
   const [fetchedSquareCovers, setFetchedSquareCovers] = useState<SteamGridImage[]>([]);
   const [fetchedHeroes, setFetchedHeroes] = useState<SteamGridImage[]>([]);
@@ -213,6 +217,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         prevOpenGameRef.current = gameKey;
         prevSyncedGameIdRef.current = gameKey;
         syncFormToGame(game);
+        setArtworkSubTab(cardShape === 'square' ? 'squareCovers' : 'covers');
         setShowCustomUrlInput(false);
         setCustomCoverInput('');
         setCustomArtUrl('');
@@ -225,7 +230,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         setStatusMsg('');
         fetchGenRef.current += 1;
         fetchCovers(game.title, game);
-      } else if ((activeTab === 'covers' || activeTab === 'metadata') && fetchedGrids.length === 0 && fetchedSquareCovers.length === 0 && fetchedHeroes.length === 0 && fetchedLogos.length === 0 && metadataCandidates.length === 0) {
+      } else if ((activeTab === 'covers' || activeTab === 'metadata') && fetchedGrids.length === 0 && fetchedSquareCovers.length === 0 && fetchedHeroes.length === 0 && fetchedLogos.length === 0 && metadataCandidates.length === 0 && !isLoadingCovers) {
         fetchCovers(editTitle || searchTitle || game.title, game);
       }
     }
@@ -234,7 +239,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
       prevSyncedGameIdRef.current = null;
       fetchGenRef.current += 1;
     }
-  }, [isOpen, game?.id, activeTab]);
+  }, [isOpen, game?.id, activeTab, cardShape]);
 
 
   const activeTabRef = React.useRef(activeTab);
@@ -810,24 +815,33 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     }
   };
 
-  const applyArtwork = (url: string) => {
-    const latest = getCurrentGame();
+  const applyArtwork = (
+    url: string,
+    slotOverride?: 'covers' | 'squareCovers' | 'heroes' | 'logos',
+    targetGameOverride?: Game
+  ) => {
+    const latest = targetGameOverride && getCurrentGame()?.id === targetGameOverride.id
+      ? getCurrentGame()!
+      : (targetGameOverride || getCurrentGame());
     if (!latest) return;
+    const targetSlot = slotOverride || artworkSubTab;
     let updated: Game = latest;
-    if (artworkSubTab === 'covers') {
+    if (targetSlot === 'covers') {
       updated = { ...latest, coverUrl: url };
-      setStatusMsg('Vertical box art updated.');
-    } else if (artworkSubTab === 'squareCovers') {
+      setStatusMsg('Vertical box art saved.');
+    } else if (targetSlot === 'squareCovers') {
       updated = { ...latest, squareCoverUrl: url };
-      setStatusMsg('Xbox square box art updated.');
-    } else if (artworkSubTab === 'heroes') {
+      setStatusMsg('Xbox square box art saved.');
+    } else if (targetSlot === 'heroes') {
       updated = { ...latest, heroUrl: url };
-      setStatusMsg('Hero banner updated.');
-    } else if (artworkSubTab === 'logos') {
+      setStatusMsg('Hero banner saved.');
+    } else if (targetSlot === 'logos') {
       updated = { ...latest, logoUrl: url };
-      setStatusMsg('Game logo updated.');
+      setStatusMsg('Game logo saved.');
     }
-    gameRef.current = updated;
+    if (!gameRef.current || gameRef.current.id === updated.id) {
+      gameRef.current = updated;
+    }
     onUpdateGame(updated);
   };
 
@@ -853,17 +867,92 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     soundEngine.playSelect();
   };
 
+  const optimizeImageToDataUrl = (
+    rawFile: File,
+    slot: 'covers' | 'squareCovers' | 'heroes' | 'logos'
+  ): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Failed to read image file'));
+      reader.onload = () => {
+        const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!rawDataUrl) return reject(new Error('Empty image data'));
+        // Preserve animated GIFs and SVGs as-is
+        if (rawFile.type === 'image/gif' || rawFile.type === 'image/svg+xml') {
+          return resolve(rawDataUrl);
+        }
+        const img = new window.Image();
+        img.onload = () => {
+          try {
+            const maxW = slot === 'heroes' ? 1920 : slot === 'squareCovers' ? 900 : slot === 'logos' ? 900 : 800;
+            const maxH = slot === 'heroes' ? 1080 : slot === 'squareCovers' ? 900 : slot === 'logos' ? 500 : 1200;
+            let w = img.naturalWidth || img.width || maxW;
+            let h = img.naturalHeight || img.height || maxH;
+            if (w > maxW || h > maxH) {
+              const ratio = Math.min(maxW / w, maxH / h);
+              w = Math.max(1, Math.round(w * ratio));
+              h = Math.max(1, Math.round(h * ratio));
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) return resolve(rawDataUrl);
+            ctx.drawImage(img, 0, 0, w, h);
+            const mime = slot === 'logos' ? 'image/png' : 'image/webp';
+            const quality = slot === 'logos' ? undefined : 0.9;
+            const compressed = canvas.toDataURL(mime, quality);
+            resolve(compressed && compressed.startsWith('data:image/') ? compressed : rawDataUrl);
+          } catch {
+            resolve(rawDataUrl);
+          }
+        };
+        img.onerror = () => resolve(rawDataUrl);
+        img.src = rawDataUrl;
+      };
+      reader.readAsDataURL(rawFile);
+    });
+  };
+
+  const processAndApplyUploadedFile = async (file: File) => {
+    const targetGame = getCurrentGame();
+    if (!targetGame) return;
+    const targetSlot = artworkSubTab;
+    setStatusMsg('Saving custom artwork...');
+    try {
+      const optimizedDataUrl = await optimizeImageToDataUrl(file, targetSlot);
+      let finalUrl = optimizedDataUrl;
+      try {
+        const res = await fetch('/api/artwork/upload', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            gameId: targetGame.id,
+            slot: targetSlot,
+            dataUrl: optimizedDataUrl,
+          }),
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.url) {
+            finalUrl = json.url;
+          }
+        }
+      } catch {
+        // Fallback to compressed dataUrl if backend endpoint is unavailable
+      }
+      applyArtwork(finalUrl, targetSlot, targetGame);
+      soundEngine.playSelect();
+    } catch (err) {
+      console.error('Failed to process uploaded artwork', err);
+      setStatusMsg('Failed to process image file.');
+    }
+  };
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        applyArtwork(reader.result);
-        soundEngine.playSelect();
-      }
-    };
-    reader.readAsDataURL(file);
+    processAndApplyUploadedFile(file);
     e.target.value = '';
   };
 
@@ -872,14 +961,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     setIsDraggingOver(false);
     const file = e.dataTransfer.files?.[0];
     if (file && file.type.startsWith('image/')) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          applyArtwork(reader.result);
-          soundEngine.playSelect();
-        }
-      };
-      reader.readAsDataURL(file);
+      processAndApplyUploadedFile(file);
       return;
     }
     const text = e.dataTransfer.getData('text');
@@ -919,11 +1001,12 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   };
 
   const handleSaveLaunchTarget = () => {
-    if (!game) return;
+    const current = getCurrentGame();
+    if (!current) return;
     const cleanExe = customExePath.trim() || undefined;
-    const cleanUri = customLaunchUri.trim() || cleanExe || game.launchUri;
+    const cleanUri = customLaunchUri.trim() || cleanExe || current.launchUri;
     const updated: Game = {
-      ...game,
+      ...current,
       executablePath: cleanExe,
       launchUri: cleanUri,
     };
@@ -1097,13 +1180,21 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
       >
         {activeTab === 'overview' && (
           <div className="w-full max-w-6xl mx-auto flex flex-col md:flex-row gap-6 md:gap-8 items-start my-auto">
-            {/* Left Column: Vertical Cover Poster & Action Controls */}
+            {/* Left Column: Cover Poster & Action Controls */}
             <div className="w-[180px] sm:w-[200px] md:w-[215px] shrink-0 flex flex-col gap-3 mx-auto md:mx-0">
-              <div className="w-full aspect-[2/3] rounded-xl overflow-hidden border border-white/[0.1] shadow-2xl bg-[#0c0e14] relative group">
-                {game.coverUrl ? (
+              <div
+                onClick={() => {
+                  soundEngine.playSelect();
+                  setArtworkSubTab(cardShape === 'square' ? 'squareCovers' : 'covers');
+                  setActiveTab('covers');
+                }}
+                title="Click to customize cover art"
+                className={`w-full ${cardShape === 'square' ? 'aspect-square' : 'aspect-[2/3]'} rounded-xl overflow-hidden border border-white/[0.1] shadow-2xl bg-[#0c0e14] relative group cursor-pointer`}
+              >
+                {(cardShape === 'square' ? (game.squareCoverUrl || game.coverUrl) : game.coverUrl) ? (
                   <img
-                    key={game.coverUrl}
-                    src={game.coverUrl}
+                    key={cardShape === 'square' ? (game.squareCoverUrl || game.coverUrl) : game.coverUrl}
+                    src={cardShape === 'square' ? (game.squareCoverUrl || game.coverUrl) : game.coverUrl}
                     alt={game.title}
                     className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
@@ -1116,18 +1207,36 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
 
               {/* Dual Artwork Status Badges */}
               <div className="flex items-center justify-between text-[11px] px-1 text-white/50">
-                <span className="flex items-center gap-1 font-mono">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    setArtworkSubTab('covers');
+                    setActiveTab('covers');
+                  }}
+                  className="flex items-center gap-1 font-mono hover:text-white transition-colors cursor-pointer"
+                  title="Edit Vertical (2:3) Cover"
+                >
                   <span>2:3 Cover:</span>
                   <span className={game.coverUrl ? 'text-emerald-400 font-semibold' : 'text-white/30'}>
                     {game.coverUrl ? 'Set' : 'None'}
                   </span>
-                </span>
-                <span className="flex items-center gap-1 font-mono">
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    setArtworkSubTab('squareCovers');
+                    setActiveTab('covers');
+                  }}
+                  className="flex items-center gap-1 font-mono hover:text-white transition-colors cursor-pointer"
+                  title="Edit Xbox Square (1:1) Cover"
+                >
                   <span>Xbox 1:1:</span>
                   <span className={game.squareCoverUrl ? 'text-emerald-400 font-semibold' : 'text-white/30'}>
                     {game.squareCoverUrl ? 'Set' : 'None'}
                   </span>
-                </span>
+                </button>
               </div>
 
               {/* Primary Play Action Button */}
