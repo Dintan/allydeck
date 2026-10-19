@@ -11,6 +11,7 @@ interface GameCardProps {
   onLaunch: () => void;
   onOpenDetails?: () => void;
   size?: 'S' | 'M' | 'L';
+  shape?: 'vertical' | 'square';
   className?: string;
 }
 
@@ -22,13 +23,20 @@ export const GameCard: React.FC<GameCardProps> = ({
   onLaunch,
   onOpenDetails,
   size = 'M',
+  shape = 'vertical',
   className = '',
 }) => {
   const [coverFailed, setCoverFailed] = useState(false);
 
+  const isSquare = shape === 'square';
+  // In Xbox square mode: strictly prefer dedicated squareCoverUrl; fallback gracefully if not yet assigned
+  const preferredImage = isSquare
+    ? (game.squareCoverUrl || game.coverUrl || game.heroUrl)
+    : (game.coverUrl || game.heroUrl);
+
   useEffect(() => {
     setCoverFailed(false);
-  }, [game.id, game.coverUrl]);
+  }, [game.id, game.coverUrl, game.squareCoverUrl, shape]);
 
   const sourceLabels: Record<string, string> = {
     steam: 'Steam',
@@ -39,15 +47,23 @@ export const GameCard: React.FC<GameCardProps> = ({
     sideload: 'Local',
   };
 
+  const aspectClass = isSquare ? 'aspect-square' : 'aspect-[2/3]';
+
   const sizeClass = className || (
-    size === 'S'
-      ? 'h-[180px] sm:h-[198px] md:h-[210px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
-      : size === 'L'
-        ? 'h-[240px] sm:h-[262px] md:h-[280px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
-        : 'h-[210px] sm:h-[230px] md:h-[244px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
+    isSquare
+      ? size === 'S'
+        ? 'h-[160px] sm:h-[175px] md:h-[188px] max-h-[calc(100%-8px)] aspect-square w-auto'
+        : size === 'L'
+          ? 'h-[210px] sm:h-[235px] md:h-[255px] max-h-[calc(100%-8px)] aspect-square w-auto'
+          : 'h-[185px] sm:h-[205px] md:h-[220px] max-h-[calc(100%-8px)] aspect-square w-auto'
+      : size === 'S'
+        ? 'h-[180px] sm:h-[198px] md:h-[210px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
+        : size === 'L'
+          ? 'h-[240px] sm:h-[262px] md:h-[280px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
+          : 'h-[210px] sm:h-[230px] md:h-[244px] max-h-[calc(100%-8px)] aspect-[2/3] w-auto'
   );
 
-  const displayImage = (!coverFailed && game.coverUrl) ? game.coverUrl : game.heroUrl;
+  const displayImage = (!coverFailed && preferredImage) ? preferredImage : undefined;
 
   const handleCardClick = () => {
     if (isFocused && onOpenDetails) {
@@ -61,7 +77,7 @@ export const GameCard: React.FC<GameCardProps> = ({
     <div
       onClick={handleCardClick}
       onDoubleClick={onLaunch}
-      className={`console-card meta-game-card group ${sizeClass} shrink-0 aspect-[2/3] cursor-pointer flex flex-col justify-between p-2.5 sm:p-3 select-none bg-[#0d1017] rounded-xl ${
+      className={`console-card meta-game-card group ${sizeClass} shrink-0 ${aspectClass} cursor-pointer flex flex-col justify-between p-2.5 sm:p-3 select-none bg-[#0d1017] rounded-xl ${
         isFocused
           ? 'focused z-10'
           : isPlaying
@@ -70,9 +86,9 @@ export const GameCard: React.FC<GameCardProps> = ({
       }`}
     >
       {/* Hidden image loader to detect 404 cover URLs */}
-      {game.coverUrl && !coverFailed && (
+      {preferredImage && !coverFailed && (
         <img
-          src={game.coverUrl}
+          src={preferredImage}
           alt=""
           className="hidden"
           onError={() => setCoverFailed(true)}

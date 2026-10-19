@@ -634,21 +634,42 @@ export const App: React.FC = () => {
     if (!settings.layout.columnsAuto) return settings.layout.manualColumns || 5;
     const w = window.innerWidth;
     const size = settings.layout.cardSize || 'M';
-    if (size === 'S') {
-      if (w >= 1024) return 10;
-      if (w >= 768) return 8;
-      if (w >= 640) return 6;
-      return 4;
-    } else if (size === 'L') {
-      if (w >= 1024) return 5;
-      if (w >= 768) return 4;
-      if (w >= 640) return 3;
-      return 2;
+    const isSquare = settings.layout.cardShape === 'square';
+
+    if (isSquare) {
+      if (size === 'S') {
+        if (w >= 1024) return 8;
+        if (w >= 768) return 6;
+        if (w >= 640) return 4;
+        return 3;
+      } else if (size === 'L') {
+        if (w >= 1024) return 4;
+        if (w >= 768) return 3;
+        if (w >= 640) return 2;
+        return 2;
+      } else {
+        if (w >= 1024) return 6;
+        if (w >= 768) return 5;
+        if (w >= 640) return 3;
+        return 2;
+      }
     } else {
-      if (w >= 1024) return 7;
-      if (w >= 768) return 6;
-      if (w >= 640) return 4;
-      return 3;
+      if (size === 'S') {
+        if (w >= 1024) return 10;
+        if (w >= 768) return 8;
+        if (w >= 640) return 6;
+        return 4;
+      } else if (size === 'L') {
+        if (w >= 1024) return 5;
+        if (w >= 768) return 4;
+        if (w >= 640) return 3;
+        return 2;
+      } else {
+        if (w >= 1024) return 7;
+        if (w >= 768) return 6;
+        if (w >= 640) return 4;
+        return 3;
+      }
     }
   }, [settings.layout]);
 

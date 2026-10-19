@@ -31,6 +31,8 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
 
   const mode = layout?.mode || 'carousel';
   const cardSize = layout?.cardSize || 'M';
+  const cardShape = layout?.cardShape || 'vertical';
+  const isSquare = cardShape === 'square';
   const columnsAuto = layout?.columnsAuto ?? true;
   const manualCols = layout?.manualColumns || 5;
 
@@ -108,6 +110,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
                   isFocused={isFocused}
                   isPlaying={isPlaying}
                   size={cardSize}
+                  shape={cardShape}
                   onSelect={() => onSelectIndex(index)}
                   onLaunch={() => onLaunchGame(game)}
                   onOpenDetails={onOpenDetails ? () => onOpenDetails(game) : undefined}
@@ -122,11 +125,17 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
           ref={containerRef}
           className={`grid gap-3.5 p-2 overflow-y-auto flex-1 min-h-0 ${
             columnsAuto
-              ? cardSize === 'S'
-                ? 'grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10'
-                : cardSize === 'L'
-                  ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
-                  : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7'
+              ? isSquare
+                ? cardSize === 'S'
+                  ? 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8'
+                  : cardSize === 'L'
+                    ? 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
+                    : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6'
+                : cardSize === 'S'
+                  ? 'grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10'
+                  : cardSize === 'L'
+                    ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'
+                    : 'grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-7'
               : ''
           }`}
           style={{
@@ -138,12 +147,17 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
             const isFocused = index === focusedIndex;
             const isPlaying = game.id === playingGameId;
             return (
-              <div key={game.id} ref={isFocused ? activeCardRef : null} className="w-full aspect-[2/3]">
+              <div
+                key={game.id}
+                ref={isFocused ? activeCardRef : null}
+                className={`w-full ${isSquare ? 'aspect-square' : 'aspect-[2/3]'}`}
+              >
                 <GameCard
                   game={game}
                   isFocused={isFocused}
                   isPlaying={isPlaying}
                   size={cardSize}
+                  shape={cardShape}
                   className="w-full h-full"
                   onSelect={() => onSelectIndex(index)}
                   onLaunch={() => onLaunchGame(game)}

@@ -542,6 +542,7 @@ export interface StoreArtworkResult {
   metadata: UnifiedGameMetadata | null;
   candidates: MetadataCandidate[];
   covers: StoreArtItem[];
+  squareCovers: StoreArtItem[];
   heroes: StoreArtItem[];
   logos: StoreArtItem[];
 }
@@ -573,6 +574,7 @@ export async function searchStoreArtwork(
     metadata: null,
     candidates: [],
     covers: [],
+    squareCovers: [],
     heroes: [],
     logos: [],
   };
@@ -746,16 +748,18 @@ export async function searchStoreArtwork(
         if (!game) return null;
 
 
-        const [gridsRes, heroesRes, logosRes] = await Promise.all([
+        const [gridsRes, heroesRes, logosRes, iconsRes] = await Promise.all([
           fetch(`https://www.steamgriddb.com/api/v2/grids/game/${game.id}`, { headers: { Authorization: `Bearer ${key}` } }).catch(() => null),
           fetch(`https://www.steamgriddb.com/api/v2/heroes/game/${game.id}`, { headers: { Authorization: `Bearer ${key}` } }).catch(() => null),
           fetch(`https://www.steamgriddb.com/api/v2/logos/game/${game.id}`, { headers: { Authorization: `Bearer ${key}` } }).catch(() => null),
+          fetch(`https://www.steamgriddb.com/api/v2/icons/game/${game.id}`, { headers: { Authorization: `Bearer ${key}` } }).catch(() => null),
         ]);
 
         const grids = gridsRes && gridsRes.ok ? (await gridsRes.json()).data : [];
         const heroes = heroesRes && heroesRes.ok ? (await heroesRes.json()).data : [];
         const logos = logosRes && logosRes.ok ? (await logosRes.json()).data : [];
-        return { game, grids, heroes, logos };
+        const icons = iconsRes && iconsRes.ok ? (await iconsRes.json()).data : [];
+        return { game, grids, heroes, logos, icons };
       } catch {
         return null;
       }
@@ -1135,7 +1139,7 @@ export async function searchStoreArtwork(
 
   // Process SteamGridDB results (if available)
   if (sgdbRes.status === 'fulfilled' && sgdbRes.value) {
-    const { game, grids, heroes, logos } = sgdbRes.value;
+    const { game, grids, heroes, logos, icons } = sgdbRes.value;
     const sgdbName = game.name || cleanTitle;
 
     if (Array.isArray(grids)) {
@@ -1147,6 +1151,20 @@ export async function searchStoreArtwork(
           score: g.score || 50,
           style: g.style || 'vertical',
           source: 'SteamGridDB',
+          name: sgdbName,
+        });
+      }
+    }
+
+    if (Array.isArray(icons)) {
+      for (const ic of icons.slice(0, 16)) {
+        result.squareCovers.push({
+          id: `sgdb-icon-${ic.id}`,
+          url: ic.url,
+          thumb: ic.thumb || ic.url,
+          score: ic.score || 60,
+          style: 'square',
+          source: 'SteamGridDB Square',
           name: sgdbName,
         });
       }
@@ -1299,6 +1317,7 @@ export async function searchStoreArtwork(
 
   // Deduplicate and sort
   result.covers = dedupeArtItems(result.covers).sort((a, b) => (b.score || 0) - (a.score || 0));
+  result.squareCovers = dedupeArtItems(result.squareCovers).sort((a, b) => (b.score || 0) - (a.score || 0));
   result.heroes = dedupeArtItems(result.heroes).sort((a, b) => (b.score || 0) - (a.score || 0));
   result.logos = dedupeArtItems(result.logos).sort((a, b) => (b.score || 0) - (a.score || 0));
 

@@ -8,7 +8,8 @@ export interface Game {
   installDir?: string;
   executablePath?: string;
   launchUri: string;
-  coverUrl?: string;       // 600x900 vertical poster
+  coverUrl?: string;       // 600x900 vertical poster (Normal view)
+  squareCoverUrl?: string; // 1:1 square tile box art (Xbox style view)
   heroUrl?: string;        // 1920x620 background hero
   logoUrl?: string;        // Transparent PNG logo
   iconUrl?: string;        // Game icon
@@ -31,11 +32,13 @@ export interface Game {
 export type DeviceKind = 'handheld' | 'laptop' | 'desktop';
 export type TdpProfile = 'silent' | 'performance' | 'turbo' | 'ultra' | 'custom';
 export type CardSize = 'S' | 'M' | 'L';
+export type CardShape = 'vertical' | 'square';
 export type HeroMode = 'on' | 'compact' | 'off';
 export type SortOrder = 'recent' | 'playtime' | 'alphabetical' | 'added';
 
 export interface LayoutSettings {
   mode: 'carousel' | 'grid';
+  cardShape?: CardShape; // 'vertical' (2:3 Steam poster) | 'square' (1:1 Xbox tile)
   cardSize: CardSize;
   columnsAuto: boolean;
   manualColumns: number; // 3 to 10

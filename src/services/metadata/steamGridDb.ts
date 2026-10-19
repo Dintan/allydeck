@@ -40,6 +40,7 @@ export interface MultiSourceAssets {
   metadata?: ScrapedGameMetadata;
   candidates?: ScrapedGameMetadata[];
   covers: SteamGridImage[];
+  squareCovers: SteamGridImage[];
   heroes: SteamGridImage[];
   logos: SteamGridImage[];
 }
@@ -97,7 +98,7 @@ export class SteamGridDbService {
 
   public async searchFullAssetsMultiSource(title: string, customOptions?: ProviderOptions): Promise<MultiSourceAssets> {
     const cleanTitle = title.trim();
-    const result: MultiSourceAssets = { covers: [], heroes: [], logos: [] };
+    const result: MultiSourceAssets = { covers: [], squareCovers: [], heroes: [], logos: [] };
     if (!cleanTitle) return result;
 
     const opts = { ...this.providerOptions, ...customOptions };
@@ -125,6 +126,19 @@ export class SteamGridDbService {
               thumb: c.thumb || c.url,
               name: c.name,
               author: { name: c.source || 'Steam / SGDB' },
+            }));
+          }
+          if (Array.isArray(json.squareCovers)) {
+            result.squareCovers = json.squareCovers.map((s: any, i: number) => ({
+              id: s.id || i,
+              score: s.score || 100,
+              style: s.style || 'square',
+              width: 512,
+              height: 512,
+              url: s.url,
+              thumb: s.thumb || s.url,
+              name: s.name,
+              author: { name: s.source || 'Square / Xbox Cover' },
             }));
           }
           if (Array.isArray(json.heroes)) {

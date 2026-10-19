@@ -11,6 +11,7 @@ export type GameMeta = {
   title?: string;
   isFavorite?: boolean;
   coverUrl?: string;
+  squareCoverUrl?: string;
   heroUrl?: string;
   logoUrl?: string;
   summary?: string;
@@ -212,6 +213,7 @@ export class LibraryManager {
         title: game.title,
         isFavorite: game.isFavorite,
         coverUrl: game.coverUrl,
+        squareCoverUrl: game.squareCoverUrl,
         heroUrl: game.heroUrl,
         logoUrl: game.logoUrl,
         summary: game.summary,
@@ -284,6 +286,7 @@ export class LibraryManager {
       title: meta.title || game.title,
       isFavorite: meta.isFavorite !== undefined ? meta.isFavorite : game.isFavorite,
       coverUrl: meta.coverUrl || game.coverUrl,
+      squareCoverUrl: meta.squareCoverUrl || game.squareCoverUrl,
       heroUrl: meta.heroUrl || game.heroUrl,
       logoUrl: meta.logoUrl || game.logoUrl,
       summary: meta.summary || game.summary,

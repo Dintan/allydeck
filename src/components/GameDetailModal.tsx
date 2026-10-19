@@ -3,7 +3,7 @@ import { Game, HardwareState, MetadataSettings } from '../types';
 import { 
   X, Heart, Image, Check, RefreshCw, Terminal, EyeOff, Trash2,
   Battery, BatteryCharging, Star, Layers, Link as LinkIcon, FileText, Save, CheckCircle2,
-  Search, Calendar, Tag
+  Search, Calendar, Tag, Upload
 } from 'lucide-react';
 import { ControllerBadge } from './ControllerBadge';
 import { SteamGridDbService, SteamGridImage, ScrapedGameMetadata } from '../services/metadata/steamGridDb';
@@ -37,12 +37,16 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   hardware,
 }) => {
   const [activeTab, setActiveTab] = useState<'overview' | 'covers' | 'metadata' | 'launch'>('overview');
-  const [artworkSubTab, setArtworkSubTab] = useState<'covers' | 'heroes' | 'logos'>('covers');
+  const [artworkSubTab, setArtworkSubTab] = useState<'covers' | 'squareCovers' | 'heroes' | 'logos'>('covers');
   const [fetchedGrids, setFetchedGrids] = useState<SteamGridImage[]>([]);
+  const [fetchedSquareCovers, setFetchedSquareCovers] = useState<SteamGridImage[]>([]);
   const [fetchedHeroes, setFetchedHeroes] = useState<SteamGridImage[]>([]);
   const [fetchedLogos, setFetchedLogos] = useState<SteamGridImage[]>([]);
   const [metadataCandidates, setMetadataCandidates] = useState<ScrapedGameMetadata[]>([]);
   const [isLoadingCovers, setIsLoadingCovers] = useState<boolean>(false);
+  const [customArtUrl, setCustomArtUrl] = useState<string>('');
+  const [isDraggingOver, setIsDraggingOver] = useState<boolean>(false);
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [focusedCoverIndex, setFocusedCoverIndex] = useState<number>(0);
   const [coverFocusArea, setCoverFocusArea] = useState<'tabs' | 'grid'>('grid');
@@ -173,6 +177,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         setCustomLaunchUri(game.launchUri || '');
         setSaveSuccessMsg(false);
         setFetchedGrids([]);
+        setFetchedSquareCovers([]);
         setFetchedHeroes([]);
         setFetchedLogos([]);
         setMetadataCandidates([]);
@@ -180,7 +185,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         prevOpenGameRef.current = gameKey;
         fetchGenRef.current += 1;
         fetchCovers(game.title, game);
-      } else if ((activeTab === 'covers' || activeTab === 'metadata') && fetchedGrids.length === 0 && fetchedHeroes.length === 0 && fetchedLogos.length === 0 && metadataCandidates.length === 0) {
+      } else if ((activeTab === 'covers' || activeTab === 'metadata') && fetchedGrids.length === 0 && fetchedSquareCovers.length === 0 && fetchedHeroes.length === 0 && fetchedLogos.length === 0 && metadataCandidates.length === 0) {
         fetchCovers(editTitle || searchTitle || game.title, game);
       }
     }
@@ -196,6 +201,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   const artworkSubTabRef = React.useRef(artworkSubTab);
   const focusedCoverIndexRef = React.useRef(focusedCoverIndex);
   const fetchedGridsRef = React.useRef(fetchedGrids);
+  const fetchedSquareCoversRef = React.useRef(fetchedSquareCovers);
   const fetchedHeroesRef = React.useRef(fetchedHeroes);
   const fetchedLogosRef = React.useRef(fetchedLogos);
   const detailActionsRef = React.useRef({ onLaunch, onToggleFavorite, onClose, onUpdateGame, onHideGame });
@@ -205,6 +211,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     artworkSubTabRef.current = artworkSubTab;
     focusedCoverIndexRef.current = focusedCoverIndex;
     fetchedGridsRef.current = fetchedGrids;
+    fetchedSquareCoversRef.current = fetchedSquareCovers;
     fetchedHeroesRef.current = fetchedHeroes;
     fetchedLogosRef.current = fetchedLogos;
     detailActionsRef.current = { onLaunch, onToggleFavorite, onClose, onUpdateGame, onHideGame };
@@ -220,6 +227,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
 
     const currentAssets = () => {
       const sub = artworkSubTabRef.current;
+      if (sub === 'squareCovers') return fetchedSquareCoversRef.current;
       if (sub === 'heroes') return fetchedHeroesRef.current;
       if (sub === 'logos') return fetchedLogosRef.current;
       return fetchedGridsRef.current;
@@ -231,6 +239,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
       const sub = artworkSubTabRef.current;
       let updated = latest;
       if (sub === 'covers') updated = { ...latest, coverUrl: url };
+      else if (sub === 'squareCovers') updated = { ...latest, squareCoverUrl: url };
       else if (sub === 'heroes') updated = { ...latest, heroUrl: url };
       else updated = { ...latest, logoUrl: url };
       gameRef.current = updated;
@@ -310,9 +319,8 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
             soundEngine.playNavMove();
             lastNav = now;
           } else if (tab === 'covers' && (bLT || bRT)) {
-
             // Handheld Trigger Quick-Switch: LT (previous sub-tab) / RT (next sub-tab)
-            const subTabs: ('covers' | 'heroes' | 'logos')[] = ['covers', 'heroes', 'logos'];
+            const subTabs: ('covers' | 'squareCovers' | 'heroes' | 'logos')[] = ['covers', 'squareCovers', 'heroes', 'logos'];
             const curSub = subTabs.indexOf(artworkSubTabRef.current);
             const nextSub = bLT
               ? subTabs[(curSub - 1 + subTabs.length) % subTabs.length]
@@ -333,9 +341,9 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
             }
           } else if (tab === 'covers') {
             if (coverFocusAreaRef.current === 'tabs') {
-              // Navigating horizontally across Vertical, Hero, and Logo sub-tabs
+              // Navigating horizontally across Vertical, Square, Hero, and Logo sub-tabs
               if (dLeft) {
-                const subTabs: ('covers' | 'heroes' | 'logos')[] = ['covers', 'heroes', 'logos'];
+                const subTabs: ('covers' | 'squareCovers' | 'heroes' | 'logos')[] = ['covers', 'squareCovers', 'heroes', 'logos'];
                 const curSub = subTabs.indexOf(artworkSubTabRef.current);
                 const nextSub = subTabs[(curSub - 1 + subTabs.length) % subTabs.length];
                 setArtworkSubTab(nextSub);
@@ -343,7 +351,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                 soundEngine.playNavMove();
                 lastNav = now;
               } else if (dRight) {
-                const subTabs: ('covers' | 'heroes' | 'logos')[] = ['covers', 'heroes', 'logos'];
+                const subTabs: ('covers' | 'squareCovers' | 'heroes' | 'logos')[] = ['covers', 'squareCovers', 'heroes', 'logos'];
                 const curSub = subTabs.indexOf(artworkSubTabRef.current);
                 const nextSub = subTabs[(curSub + 1) % subTabs.length];
                 setArtworkSubTab(nextSub);
@@ -421,8 +429,8 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
 
         if (bX && !prevButtons[2]) {
           if (tab === 'covers') {
-            // X button cycles between covers, heroes, and logos
-            const subTabs: ('covers' | 'heroes' | 'logos')[] = ['covers', 'heroes', 'logos'];
+            // X button cycles between covers, squareCovers, heroes, and logos
+            const subTabs: ('covers' | 'squareCovers' | 'heroes' | 'logos')[] = ['covers', 'squareCovers', 'heroes', 'logos'];
             const curSub = subTabs.indexOf(artworkSubTabRef.current);
             const nextSub = subTabs[(curSub + 1) % subTabs.length];
             setArtworkSubTab(nextSub);
@@ -550,6 +558,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
       if (requestId !== fetchGenRef.current) return;
 
       setFetchedGrids(assets.covers);
+      setFetchedSquareCovers(assets.squareCovers || []);
       setFetchedHeroes(assets.heroes);
       setFetchedLogos(assets.logos);
       if (assets.candidates && assets.candidates.length > 0) {
@@ -558,7 +567,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         setMetadataCandidates([]);
       }
 
-      if (assets.metadata || assets.covers.length > 0 || assets.heroes.length > 0 || assets.logos.length > 0) {
+      if (assets.metadata || assets.covers.length > 0 || (assets.squareCovers && assets.squareCovers.length > 0) || assets.heroes.length > 0 || assets.logos.length > 0) {
         const meta = assets.metadata;
         const latest = gameRef.current && gameRef.current.id === source.id ? gameRef.current : source;
         // Always keep the user's typed/renamed title — never adopt a store's sequel guess
@@ -686,6 +695,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     };
     fetchGenRef.current += 1;
     setFetchedGrids([]);
+    setFetchedSquareCovers([]);
     setFetchedHeroes([]);
     setFetchedLogos([]);
     const committed = commitManualEdits({ ...(gameRef.current || game), title: cleanTitle });
@@ -702,6 +712,9 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     if (artworkSubTab === 'covers') {
       updated = { ...latest, coverUrl: url };
       setStatusMsg('Vertical box art updated.');
+    } else if (artworkSubTab === 'squareCovers') {
+      updated = { ...latest, squareCoverUrl: url };
+      setStatusMsg('Xbox square box art updated.');
     } else if (artworkSubTab === 'heroes') {
       updated = { ...latest, heroUrl: url };
       setStatusMsg('Hero banner updated.');
@@ -713,10 +726,71 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
     onUpdateGame(updated);
   };
 
+  const handleClearArtwork = () => {
+    const latest = gameRef.current || game;
+    if (!latest) return;
+    let updated: Game = latest;
+    if (artworkSubTab === 'covers') {
+      updated = { ...latest, coverUrl: undefined };
+      setStatusMsg('Vertical box art removed.');
+    } else if (artworkSubTab === 'squareCovers') {
+      updated = { ...latest, squareCoverUrl: undefined };
+      setStatusMsg('Xbox square box art removed.');
+    } else if (artworkSubTab === 'heroes') {
+      updated = { ...latest, heroUrl: undefined };
+      setStatusMsg('Hero banner removed.');
+    } else if (artworkSubTab === 'logos') {
+      updated = { ...latest, logoUrl: undefined };
+      setStatusMsg('Game logo removed.');
+    }
+    gameRef.current = updated;
+    onUpdateGame(updated);
+    soundEngine.playSelect();
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        applyArtwork(reader.result);
+        soundEngine.playSelect();
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDraggingOver(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (typeof reader.result === 'string') {
+          applyArtwork(reader.result);
+          soundEngine.playSelect();
+        }
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+    const text = e.dataTransfer.getData('text');
+    if (text && (text.startsWith('http://') || text.startsWith('https://') || text.startsWith('data:image/'))) {
+      applyArtwork(text.trim());
+      soundEngine.playSelect();
+    }
+  };
+
   const handleApplyCustomUrl = () => {
-    const cleanUrl = customCoverInput.trim();
+    const cleanUrl = (customArtUrl || customCoverInput).trim();
     if (!cleanUrl) return;
     applyArtwork(cleanUrl);
+    setCustomArtUrl('');
+    setCustomCoverInput('');
+    soundEngine.playSelect();
   };
 
   const handleBrowseExe = async () => {
@@ -775,6 +849,18 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
   const summaryText = game.summary?.trim()
     || (game.developer && game.developer !== 'Unknown' ? `Developed by ${game.developer}.` : null)
     || (game.executablePath ? `Installed locally at ${game.executablePath}` : 'Installed and ready to launch.');
+
+  const artworkSlotLabel =
+    artworkSubTab === 'covers' ? 'Vertical box art (2:3 · Steam)' :
+    artworkSubTab === 'squareCovers' ? 'Xbox square box art (1:1)' :
+    artworkSubTab === 'heroes' ? 'Hero banner (16:9)' :
+    'Game logo (PNG)';
+
+  const currentArtworkForSlot =
+    artworkSubTab === 'covers' ? game.coverUrl :
+    artworkSubTab === 'squareCovers' ? game.squareCoverUrl :
+    artworkSubTab === 'heroes' ? game.heroUrl :
+    game.logoUrl;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#08090c] text-white select-none overflow-hidden animate-launch-fade">
@@ -921,6 +1007,22 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                     No cover art
                   </div>
                 )}
+              </div>
+
+              {/* Dual Artwork Status Badges */}
+              <div className="flex items-center justify-between text-[11px] px-1 text-white/50">
+                <span className="flex items-center gap-1 font-mono">
+                  <span>2:3 Cover:</span>
+                  <span className={game.coverUrl ? 'text-emerald-400 font-semibold' : 'text-white/30'}>
+                    {game.coverUrl ? 'Set' : 'None'}
+                  </span>
+                </span>
+                <span className="flex items-center gap-1 font-mono">
+                  <span>Xbox 1:1:</span>
+                  <span className={game.squareCoverUrl ? 'text-emerald-400 font-semibold' : 'text-white/30'}>
+                    {game.squareCoverUrl ? 'Set' : 'None'}
+                  </span>
+                </span>
               </div>
 
               {/* Primary Play Action Button */}
@@ -1160,32 +1262,9 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                 </div>
               </div>
 
-              {showCustomUrlInput && (
-                <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex items-center gap-2">
-                  <input
-                    type="text"
-                    value={customCoverInput}
-                    onChange={(e) => setCustomCoverInput(e.target.value)}
-                    placeholder={`Paste direct ${artworkSubTab === 'covers' ? 'box art' : artworkSubTab === 'heroes' ? 'hero banner' : 'logo'} URL...`}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 text-white placeholder-white/35 text-xs font-medium focus:outline-none focus:border-white/40 select-text"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') handleApplyCustomUrl();
-                    }}
-                  />
-                  <button
-                    onClick={handleApplyCustomUrl}
-                    disabled={!customCoverInput.trim()}
-                    className="console-btn-secondary py-1.5 px-3 text-xs shrink-0 flex items-center gap-1.5 cursor-pointer disabled:opacity-40"
-                  >
-                    <Image className="w-3.5 h-3.5" />
-                    <span>Apply</span>
-                  </button>
-                </div>
-              )}
-
               {/* Artwork Type Sub-Tabs */}
-              <div className="flex items-center justify-between gap-4 pt-1">
-                <div className="flex items-center gap-1.5 text-xs">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   <div className="hidden sm:flex items-center gap-1 text-white/40 mr-1" title="Previous Type (LT)">
                     <ControllerBadge button="LT" size="sm" />
                   </div>
@@ -1207,7 +1286,27 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                     }`}
                   >
                     <Image className="w-3.5 h-3.5" />
-                    <span>Box art ({fetchedGrids.length})</span>
+                    <span>Vertical (2:3 · {fetchedGrids.length})</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setArtworkSubTab('squareCovers');
+                      setCoverFocusArea('grid');
+                      setFocusedCoverIndex(0);
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                      artworkSubTab === 'squareCovers'
+                        ? 'text-white bg-white/[0.1] font-semibold'
+                        : 'text-white/50 hover:text-white/80 hover:bg-white/[0.04]'
+                    } ${
+                      coverFocusArea === 'tabs' && artworkSubTab === 'squareCovers'
+                        ? 'ring-2 ring-white'
+                        : ''
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    <span>Xbox Square (1:1 · {fetchedSquareCovers.length})</span>
                   </button>
 
                   <button
@@ -1245,7 +1344,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                         : ''
                     }`}
                   >
-                    <span>Game logos ({fetchedLogos.length})</span>
+                    <span>Logos ({fetchedLogos.length})</span>
                   </button>
 
                   <div className="hidden sm:flex items-center gap-1 text-white/40 ml-1" title="Next Type (RT)">
@@ -1256,6 +1355,106 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                 <p className="text-[11px] text-white/50 truncate max-w-[280px] text-right">
                   {statusMsg}
                 </p>
+              </div>
+
+              {/* Custom Artwork Upload & Drop Zone Bar */}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDraggingOver(true);
+                }}
+                onDragLeave={() => setIsDraggingOver(false)}
+                onDrop={handleDrop}
+                className={`p-3 rounded-2xl border transition-all ${
+                  isDraggingOver
+                    ? 'bg-rose-500/10 border-rose-500 ring-2 ring-rose-500/50 scale-[1.005]'
+                    : 'bg-white/[0.02] border-white/[0.07]'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {/* Slot preview thumbnail */}
+                    <div className="w-10 h-10 rounded-lg bg-black/50 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                      {currentArtworkForSlot ? (
+                        <img
+                          src={currentArtworkForSlot}
+                          alt="Current slot artwork"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Upload className="w-4 h-4 text-white/30" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-white truncate">
+                          {artworkSlotLabel}
+                        </span>
+                        {currentArtworkForSlot ? (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-500/20 text-emerald-300 font-mono shrink-0">
+                            Saved
+                          </span>
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded text-[10px] bg-white/[0.06] text-white/40 font-mono shrink-0">
+                            Default / None
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-white/45 truncate mt-0.5">
+                        Upload file from disk, drag & drop an image, or paste an image URL below.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleFileUpload}
+                    />
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] active:scale-95 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-all"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload file</span>
+                    </button>
+
+                    {currentArtworkForSlot && (
+                      <button
+                        onClick={handleClearArtwork}
+                        className="px-2.5 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium flex items-center gap-1 cursor-pointer transition-all"
+                        title="Clear artwork for this slot"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Clear</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Direct URL input row */}
+                <div className="mt-2.5 pt-2.5 border-t border-white/[0.05] flex items-center gap-2">
+                  <input
+                    type="text"
+                    value={customArtUrl}
+                    onChange={(e) => setCustomArtUrl(e.target.value)}
+                    placeholder={`Paste direct image URL for ${artworkSlotLabel}...`}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-black/40 border border-white/10 text-white placeholder-white/30 text-xs font-medium focus:outline-none focus:border-white/40 select-text"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleApplyCustomUrl();
+                    }}
+                  />
+                  <button
+                    onClick={handleApplyCustomUrl}
+                    disabled={!customArtUrl.trim()}
+                    className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 active:scale-95 text-white text-xs font-medium disabled:opacity-30 disabled:pointer-events-none transition-all cursor-pointer shrink-0"
+                  >
+                    Apply URL
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -1303,6 +1502,56 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
               ) : (
                 <div className="py-12 text-center text-white/45 text-xs bg-white/[0.02] rounded-2xl border border-white/[0.06]">
                   {isLoadingCovers ? 'Searching store and community artwork...' : 'No box art found. Enter a game title above and click "Search artwork".'}
+                </div>
+              )
+            )}
+
+            {/* Xbox Square Covers Grid */}
+            {artworkSubTab === 'squareCovers' && (
+              fetchedSquareCovers.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                  {fetchedSquareCovers.map((sq, index) => {
+                    const isSelected = game.squareCoverUrl === sq.url;
+                    const isFocused = coverFocusArea === 'grid' && index === focusedCoverIndex;
+                    return (
+                      <div
+                        key={sq.id}
+                        ref={isFocused ? focusedCoverElRef : undefined}
+                        onClick={() => {
+                          setCoverFocusArea('grid');
+                          setFocusedCoverIndex(index);
+                          applyArtwork(sq.url);
+                        }}
+                        className={`relative aspect-square rounded-xl overflow-hidden border cursor-pointer group transition-all bg-[#0d1017] ${
+                          isFocused
+                            ? 'border-white ring-2 ring-white scale-[1.02] shadow-xl z-10'
+                            : isSelected
+                            ? 'border-rose-500 ring-2 ring-rose-500'
+                            : 'border-white/10 hover:border-white/30'
+                        }`}
+                      >
+                        <img
+                          src={sq.thumb || sq.url}
+                          alt="Xbox square cover candidate"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          onError={() => {
+                            setFetchedSquareCovers((prev) => prev.filter((item) => item.id !== sq.id));
+                          }}
+                        />
+                        {isSelected && (
+                          <div className="absolute top-2 right-2 w-6 h-6 rounded-lg bg-rose-600 flex items-center justify-center text-white shadow-md">
+                            <Check className="w-3.5 h-3.5 stroke-[3]" />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="py-12 text-center text-white/45 text-xs bg-white/[0.02] rounded-2xl border border-white/[0.06]">
+                  {isLoadingCovers
+                    ? 'Searching square Xbox artwork...'
+                    : 'No square artwork found online. Use "Upload file" or paste a direct image URL above.'}
                 </div>
               )
             )}

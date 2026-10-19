@@ -125,7 +125,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const getTabMaxRows = (tab: SettingsTab, driveCount: number) => {
     switch (tab) {
-      case 'layout': return 4;
+      case 'layout': return 5;
       case 'drives': return Math.max(1, 1 + driveCount + 2);
       case 'stores': return 4;
       case 'fse': return 2;
@@ -145,6 +145,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (currentTab === 'layout') {
       const layout = s.layout || {
         mode: 'carousel',
+        cardShape: 'vertical',
         cardSize: 'M',
         columnsAuto: true,
         manualColumns: 5,
@@ -155,11 +156,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const nextMode = dir === 'left' ? 'carousel' : 'grid';
         update({ ...s, layout: { ...layout, mode: nextMode } });
       } else if (currentRow === 1) {
+        const nextShape = dir === 'left' ? 'vertical' : 'square';
+        update({ ...s, layout: { ...layout, cardShape: nextShape } });
+      } else if (currentRow === 2) {
         const sizes: ('S' | 'M' | 'L')[] = ['S', 'M', 'L'];
         const curIdx = sizes.indexOf(layout.cardSize || 'M');
         const nextIdx = dir === 'left' ? Math.max(0, curIdx - 1) : Math.min(2, curIdx + 1);
         update({ ...s, layout: { ...layout, cardSize: sizes[nextIdx] } });
-      } else if (currentRow === 2) {
+      } else if (currentRow === 3) {
         if (layout.columnsAuto) {
           if (dir === 'right') {
             update({ ...s, layout: { ...layout, columnsAuto: false, manualColumns: 5 } });
@@ -169,7 +173,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           const nextCols = Math.max(3, Math.min(10, (layout.manualColumns || 5) + delta));
           update({ ...s, layout: { ...layout, manualColumns: nextCols } });
         }
-      } else if (currentRow === 3) {
+      } else if (currentRow === 4) {
         const modes: ('on' | 'compact' | 'off')[] = ['on', 'compact', 'off'];
         const curIdx = modes.indexOf(layout.heroMode || 'on');
         const nextIdx = dir === 'left' ? Math.max(0, curIdx - 1) : Math.min(2, curIdx + 1);
@@ -195,6 +199,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (currentTab === 'layout') {
       const layout = s.layout || {
         mode: 'carousel',
+        cardShape: 'vertical',
         cardSize: 'M',
         columnsAuto: true,
         manualColumns: 5,
@@ -203,12 +208,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (currentRow === 0) {
         update({ ...s, layout: { ...layout, mode: layout.mode === 'grid' ? 'carousel' : 'grid' } });
       } else if (currentRow === 1) {
+        const nextShape = (layout.cardShape || 'vertical') === 'vertical' ? 'square' : 'vertical';
+        update({ ...s, layout: { ...layout, cardShape: nextShape } });
+      } else if (currentRow === 2) {
         const sizes: ('S' | 'M' | 'L')[] = ['S', 'M', 'L'];
         const cur = sizes.indexOf(layout.cardSize || 'M');
         update({ ...s, layout: { ...layout, cardSize: sizes[(cur + 1) % 3] } });
-      } else if (currentRow === 2) {
-        update({ ...s, layout: { ...layout, columnsAuto: !layout.columnsAuto } });
       } else if (currentRow === 3) {
+        update({ ...s, layout: { ...layout, columnsAuto: !layout.columnsAuto } });
+      } else if (currentRow === 4) {
         const modes: ('on' | 'compact' | 'off')[] = ['on', 'compact', 'off'];
         const cur = modes.indexOf(layout.heroMode || 'on');
         update({ ...s, layout: { ...layout, heroMode: modes[(cur + 1) % 3] } });
@@ -648,11 +656,66 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Row 1: Card Sizing S / M / L */}
+              {/* Row 1: Cover Aspect Ratio: Vertical vs Square (Xbox) */}
               <div 
                 data-settings-row="1" 
                 className={`p-3.5 rounded-2xl bg-white/[0.03] border transition-all space-y-2.5 ${
                   focusedRowIndex === 1 
+                    ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40' 
+                    : 'border-white/[0.08]'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-white/80">
+                    Cover aspect ratio
+                  </span>
+                  <span className="text-xs font-medium text-white/60">
+                    {(settings.layout?.cardShape || 'vertical') === 'square' ? 'Square (Xbox 1:1)' : 'Vertical (Poster 2:3)'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/40 border border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSelect();
+                      onUpdateSettings({
+                        ...settings,
+                        layout: { ...(settings.layout || { mode: 'carousel', cardSize: 'M', columnsAuto: true, manualColumns: 5, heroMode: 'on' }), cardShape: 'vertical' }
+                      });
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-medium flex items-center justify-center transition-all cursor-pointer ${
+                      (settings.layout?.cardShape || 'vertical') === 'vertical'
+                        ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
+                        : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    Vertical (Poster 2:3)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSelect();
+                      onUpdateSettings({
+                        ...settings,
+                        layout: { ...(settings.layout || { mode: 'carousel', cardSize: 'M', columnsAuto: true, manualColumns: 5, heroMode: 'on' }), cardShape: 'square' }
+                      });
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-medium flex items-center justify-center transition-all cursor-pointer ${
+                      settings.layout?.cardShape === 'square'
+                        ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
+                        : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    Square (Xbox 1:1)
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 2: Card Sizing S / M / L */}
+              <div 
+                data-settings-row="2" 
+                className={`p-3.5 rounded-2xl bg-white/[0.03] border transition-all space-y-2.5 ${
+                  focusedRowIndex === 2 
                     ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40' 
                     : 'border-white/[0.08]'
                 }`}
@@ -689,11 +752,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Row 2: Grid Columns Auto / Manual */}
+              {/* Row 3: Grid Columns Auto / Manual */}
               <div 
-                data-settings-row="2" 
+                data-settings-row="3" 
                 className={`p-3.5 rounded-2xl bg-white/[0.03] border transition-all space-y-2.5 ${
-                  focusedRowIndex === 2 
+                  focusedRowIndex === 3 
                     ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40' 
                     : 'border-white/[0.08]'
                 }`}
@@ -769,11 +832,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {/* Row 3: Hero Spotlight */}
+              {/* Row 4: Hero Spotlight */}
               <div 
-                data-settings-row="3" 
+                data-settings-row="4" 
                 className={`p-3.5 rounded-2xl bg-white/[0.03] border transition-all space-y-2.5 ${
-                  focusedRowIndex === 3 
+                  focusedRowIndex === 4 
                     ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40' 
                     : 'border-white/[0.08]'
                 }`}
