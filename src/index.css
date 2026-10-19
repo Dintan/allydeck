@@ -220,7 +220,7 @@
 
 .console-card.focused,
 .meta-game-card.focused {
-  transform: translateY(-3px) scale(1.025);
+  transform: scale(1.015);
   border-color: #ffffff;
   outline: 2px solid #ffffff;
   outline-offset: 2px;
