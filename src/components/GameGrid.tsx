@@ -128,8 +128,8 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
               >
                 {/* Switch 2 Title Header (rendered strictly in Switch mode heroMode === 'off') */}
                 {heroMode === 'off' && isFocused && (
-                  <div className="absolute bottom-[calc(100%+12px)] left-0 right-0 mx-auto w-max max-w-[min(380px,85vw)] flex flex-col items-center z-30 pointer-events-none animate-switch-header">
-                    <div className="flex flex-col items-center px-3.5 py-1.5 rounded-xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)]">
+                  <div className="absolute bottom-[calc(100%+12px)] left-1/2 -translate-x-1/2 w-max max-w-[min(380px,85vw)] flex flex-col items-center z-30 pointer-events-none animate-switch-header">
+                    <div className="flex flex-col items-center px-3.5 py-1.5 rounded-xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] max-w-full">
                       <div className="flex items-center gap-2 text-[10.5px] text-white/70">
                         <span className="px-1.5 py-[1px] rounded bg-white/[0.09] text-white/90 font-medium border border-white/[0.08] shrink-0 uppercase tracking-wider text-[10px]">
                           {game.emulatorName || SOURCE_LABELS[game.source] || game.source}
@@ -147,9 +147,9 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
                           </span>
                         ) : null}
                       </div>
-                      <div className="flex items-center gap-2 mt-1">
+                      <div className="flex items-center justify-center gap-2 mt-1 max-w-full">
                         <span className="w-1.5 h-3.5 rounded-full bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.8)] shrink-0" />
-                        <h2 className="font-display text-sm sm:text-base md:text-lg font-bold text-white tracking-tight truncate max-w-[min(320px,75vw)] drop-shadow">
+                        <h2 className="font-display text-sm sm:text-base md:text-lg font-bold text-white tracking-tight truncate max-w-[min(320px,75vw)] drop-shadow text-center">
                           {game.title}
                         </h2>
                       </div>
@@ -172,7 +172,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
 
                 {/* Switch 2 Action Dock (rendered strictly in Switch mode heroMode === 'off') */}
                 {heroMode === 'off' && isFocused && (
-                  <div className="absolute top-[calc(100%+12px)] left-0 right-0 mx-auto w-max flex items-center gap-2 p-1.5 rounded-xl bg-[#0c0e14]/95 backdrop-blur-xl border border-white/[0.1] shadow-[0_10px_28px_rgba(0,0,0,0.85)] z-30 whitespace-nowrap animate-switch-dock pointer-events-auto">
+                  <div className="absolute top-[calc(100%+12px)] left-1/2 -translate-x-1/2 w-max flex items-center gap-2 p-1.5 rounded-xl bg-[#0c0e14]/95 backdrop-blur-xl border border-white/[0.1] shadow-[0_10px_28px_rgba(0,0,0,0.85)] z-30 whitespace-nowrap animate-switch-dock pointer-events-auto">
                     <button
                       type="button"
                       onClick={(e) => {
