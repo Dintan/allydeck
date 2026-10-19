@@ -13,6 +13,7 @@ interface GameCardProps {
   size?: 'S' | 'M' | 'L';
   shape?: 'vertical' | 'square';
   heroMode?: 'on' | 'compact' | 'off';
+  showHeader?: boolean;
   viewMode?: 'carousel' | 'grid';
   className?: string;
 }
@@ -27,6 +28,7 @@ export const GameCard: React.FC<GameCardProps> = ({
   size = 'M',
   shape = 'vertical',
   heroMode = 'on',
+  showHeader = true,
   className = '',
 }) => {
   const [coverFailed, setCoverFailed] = useState(false);
@@ -56,7 +58,9 @@ export const GameCard: React.FC<GameCardProps> = ({
 
   // Sizing hierarchy:
   // - When Hero is OFF: cards are large and commanding, filling ~52vh of the screen in Large mode (pure Switch console feel).
-  // - When Hero is COMPACT: cards are bold and fill ~44vh in Large mode below the 1-row HUD strip.
+  // - When Hero is COMPACT:
+  //   - Without TopNav Header: cards expand into the freed 52px of height (~48vh in Large mode).
+  //   - With TopNav Header: cards fill ~44vh in Large mode.
   // - When Hero is ON: cards are cleanly proportioned (~33vh in Large) below the full cinematic showcase banner.
   const sizeClass = className || (
     isSquare
@@ -67,11 +71,17 @@ export const GameCard: React.FC<GameCardProps> = ({
             ? 'w-[min(410px,52vh)] h-[min(410px,52vh)]'
             : 'w-[min(340px,43vh)] h-[min(340px,43vh)]'
         : isExpandedStage // compact
-          ? size === 'S'
-            ? 'w-[min(220px,29vh)] h-[min(220px,29vh)]'
-            : size === 'L'
-              ? 'w-[min(330px,44vh)] h-[min(330px,44vh)]'
-              : 'w-[min(270px,36vh)] h-[min(270px,36vh)]'
+          ? !showHeader
+            ? size === 'S'
+              ? 'w-[min(235px,31vh)] h-[min(235px,31vh)]'
+              : size === 'L'
+                ? 'w-[min(360px,48vh)] h-[min(360px,48vh)]'
+                : 'w-[min(290px,39vh)] h-[min(290px,39vh)]'
+            : size === 'S'
+              ? 'w-[min(220px,29vh)] h-[min(220px,29vh)]'
+              : size === 'L'
+                ? 'w-[min(330px,44vh)] h-[min(330px,44vh)]'
+                : 'w-[min(270px,36vh)] h-[min(270px,36vh)]'
           : size === 'S' // on (full)
             ? 'w-[min(175px,23vh)] h-[min(175px,23vh)]'
             : size === 'L'
@@ -84,11 +94,17 @@ export const GameCard: React.FC<GameCardProps> = ({
             ? 'w-[min(270px,34.6vh)] h-[min(405px,52vh)]'
             : 'w-[min(226px,28.6vh)] h-[min(340px,43vh)]'
         : isExpandedStage // compact
-          ? size === 'S'
-            ? 'w-[min(146px,19.3vh)] h-[min(220px,29vh)]'
-            : size === 'L'
-              ? 'w-[min(220px,29.3vh)] h-[min(330px,44vh)]'
-              : 'w-[min(180px,24vh)] h-[min(270px,36vh)]'
+          ? !showHeader
+            ? size === 'S'
+              ? 'w-[min(156px,20.6vh)] h-[min(235px,31vh)]'
+              : size === 'L'
+                ? 'w-[min(240px,32vh)] h-[min(360px,48vh)]'
+                : 'w-[min(194px,26vh)] h-[min(290px,39vh)]'
+            : size === 'S'
+              ? 'w-[min(146px,19.3vh)] h-[min(220px,29vh)]'
+              : size === 'L'
+                ? 'w-[min(220px,29.3vh)] h-[min(330px,44vh)]'
+                : 'w-[min(180px,24vh)] h-[min(270px,36vh)]'
           : size === 'S' // on (full)
             ? 'w-[min(116px,15vh)] h-[min(175px,23vh)]'
             : size === 'L'

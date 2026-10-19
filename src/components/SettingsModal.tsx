@@ -125,7 +125,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const getTabMaxRows = (tab: SettingsTab, driveCount: number) => {
     switch (tab) {
-      case 'layout': return 5;
+      case 'layout': return 6;
       case 'drives': return Math.max(1, 1 + driveCount + 2);
       case 'stores': return 4;
       case 'fse': return 2;
@@ -177,7 +177,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         const modes: ('on' | 'compact' | 'off')[] = ['on', 'compact', 'off'];
         const curIdx = modes.indexOf(layout.heroMode || 'on');
         const nextIdx = dir === 'left' ? Math.max(0, curIdx - 1) : Math.min(2, curIdx + 1);
-        update({ ...s, layout: { ...layout, heroMode: modes[nextIdx] } });
+        const nextHeroMode = modes[nextIdx];
+        const nextShowHeader = layout.showHeader !== undefined ? layout.showHeader : (nextHeroMode !== 'compact');
+        update({ ...s, layout: { ...layout, heroMode: nextHeroMode, showHeader: nextShowHeader } });
+      } else if (currentRow === 5) {
+        update({ ...s, layout: { ...layout, showHeader: dir === 'left' } });
       }
     } else if (currentTab === 'stores') {
       if (currentRow === 0) update({ ...s, scanner: { ...s.scanner, steamEnabled: dir === 'right' } });
@@ -219,7 +223,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       } else if (currentRow === 4) {
         const modes: ('on' | 'compact' | 'off')[] = ['on', 'compact', 'off'];
         const cur = modes.indexOf(layout.heroMode || 'on');
-        update({ ...s, layout: { ...layout, heroMode: modes[(cur + 1) % 3] } });
+        const nextHeroMode = modes[(cur + 1) % 3];
+        const nextShowHeader = layout.showHeader !== undefined ? layout.showHeader : (nextHeroMode !== 'compact');
+        update({ ...s, layout: { ...layout, heroMode: nextHeroMode, showHeader: nextShowHeader } });
+      } else if (currentRow === 5) {
+        const currentShowHeader = layout.showHeader ?? (layout.heroMode !== 'compact');
+        update({ ...s, layout: { ...layout, showHeader: !currentShowHeader } });
       }
     } else if (currentTab === 'stores') {
       if (currentRow === 0) {
@@ -856,9 +865,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="button"
                       onClick={() => {
                         soundEngine.playSelect();
+                        const nextHeroMode = m;
+                        const nextShowHeader = settings.layout?.showHeader !== undefined
+                          ? settings.layout.showHeader
+                          : (nextHeroMode !== 'compact');
                         onUpdateSettings({
                           ...settings,
-                          layout: { ...(settings.layout || { mode: 'carousel', cardSize: 'M', columnsAuto: true, manualColumns: 5 }), heroMode: m }
+                          layout: {
+                            ...(settings.layout || { mode: 'carousel', cardSize: 'M', columnsAuto: true, manualColumns: 5 }),
+                            heroMode: nextHeroMode,
+                            showHeader: nextShowHeader,
+                          }
                         });
                       }}
                       className={`py-1.5 rounded-lg text-xs font-medium capitalize transition-all cursor-pointer ${
@@ -870,6 +887,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {m}
                     </button>
                   ))}
+                </div>
+              </div>
+
+              {/* Row 5: Top Navigation Bar */}
+              <div 
+                data-settings-row="5" 
+                className={`p-3.5 rounded-2xl bg-white/[0.03] border transition-all space-y-2.5 ${
+                  focusedRowIndex === 5 
+                    ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40' 
+                    : 'border-white/[0.08]'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-medium text-white/80 block">
+                      Top navigation bar
+                    </span>
+                    <span className="text-[11px] text-white/50 block mt-0.5">
+                      System header (AllyDeck brand, category tabs, clock & battery)
+                    </span>
+                  </div>
+                  <span className="text-xs font-medium text-white/60 capitalize">
+                    {(settings.layout?.showHeader ?? ((settings.layout?.heroMode || 'on') !== 'compact')) ? 'Visible' : 'Hidden'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/40 border border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSelect();
+                      onUpdateSettings({
+                        ...settings,
+                        layout: {
+                          ...(settings.layout || { mode: 'carousel', cardSize: 'M', columnsAuto: true, manualColumns: 5, heroMode: 'on' }),
+                          showHeader: true,
+                        }
+                      });
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                      (settings.layout?.showHeader ?? ((settings.layout?.heroMode || 'on') !== 'compact'))
+                        ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
+                        : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    Visible
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSelect();
+                      onUpdateSettings({
+                        ...settings,
+                        layout: {
+                          ...(settings.layout || { mode: 'carousel', cardSize: 'M', columnsAuto: true, manualColumns: 5, heroMode: 'on' }),
+                          showHeader: false,
+                        }
+                      });
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                      !(settings.layout?.showHeader ?? ((settings.layout?.heroMode || 'on') !== 'compact'))
+                        ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
+                        : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    Hidden
+                  </button>
                 </div>
               </div>
             </div>

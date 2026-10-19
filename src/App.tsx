@@ -20,6 +20,7 @@ import { LaunchOverlay } from './components/LaunchOverlay';
 import { NowPlayingOverlay } from './components/NowPlayingOverlay';
 import { NowPlayingBar } from './components/NowPlayingBar';
 import { ControllerBadge } from './components/ControllerBadge';
+import { PanelTop } from 'lucide-react';
 import { SteamGridDbService } from './services/metadata/steamGridDb';
 
 const libraryManager = new LibraryManager();
@@ -848,6 +849,9 @@ export const App: React.FC = () => {
     onToggleFullscreen: handleToggleFullscreen,
   }, !isQuickMenuOpen && !isDetailModalOpen && !isSettingsOpen && !isKeyboardOpen);
 
+  const heroMode = settings.layout?.heroMode || 'on';
+  const showHeader = settings.layout?.showHeader ?? (heroMode !== 'compact');
+
   return (
     <div className="fixed inset-0 w-full h-full bg-[#08090c] text-[#d8dce3] flex flex-col overflow-hidden select-none">
       {/* Subtle Ambient Vignette */}
@@ -862,23 +866,25 @@ export const App: React.FC = () => {
       {/* Main Interface Shell */}
       <div className="flex-1 flex flex-col justify-between overflow-hidden relative z-10 w-full h-full min-h-0">
         {/* Top Navigation Bar */}
-        <TopNav
-          currentFilter={currentFilter}
-          onSelectFilter={(f) => {
-            setCurrentFilter(f);
-            setFocusedIndex(0);
-          }}
-          hardware={hardware}
-          onOpenSettings={() => setIsSettingsOpen(true)}
-          onOpenQuickMenu={() => setIsQuickMenuOpen(true)}
-          onOpenSearch={() => setIsKeyboardOpen(true)}
-          onChangeSearch={setSearchQuery}
-          onAddGame={handlePickAndAddGame}
-          searchQuery={searchQuery}
-          gameCount={games.length}
-          sortOrder={sortOrder}
-          onCycleSort={cycleSortOrder}
-        />
+        {showHeader && (
+          <TopNav
+            currentFilter={currentFilter}
+            onSelectFilter={(f) => {
+              setCurrentFilter(f);
+              setFocusedIndex(0);
+            }}
+            hardware={hardware}
+            onOpenSettings={() => setIsSettingsOpen(true)}
+            onOpenQuickMenu={() => setIsQuickMenuOpen(true)}
+            onOpenSearch={() => setIsKeyboardOpen(true)}
+            onChangeSearch={setSearchQuery}
+            onAddGame={handlePickAndAddGame}
+            searchQuery={searchQuery}
+            gameCount={games.length}
+            sortOrder={sortOrder}
+            onCycleSort={cycleSortOrder}
+          />
+        )}
 
         {/* Live "Now Playing" Session Strip */}
         {playingGame && !launchingGame && !showNowPlayingOverlay && (
@@ -891,7 +897,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 px-4 md:px-6 py-1.5 overflow-hidden flex flex-col gap-2 max-w-full min-h-0">
+        <main className={`flex-1 px-4 md:px-6 ${showHeader ? 'py-1.5' : 'py-2.5 pt-3'} overflow-hidden flex flex-col gap-2 max-w-full min-h-0`}>
           {/* Showcase Hero Stage */}
           <HeroBanner
             game={activeGame}
@@ -923,6 +929,7 @@ export const App: React.FC = () => {
             onAddGame={handlePickAndAddGame}
             layout={settings.layout}
             playingGameId={playingGame?.id}
+            showHeader={showHeader}
           />
         </main>
 
@@ -977,6 +984,27 @@ export const App: React.FC = () => {
             </button>
           </div>
           <div className="flex items-center gap-4 sm:gap-5">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playSelect();
+                const next = !showHeader;
+                handleUpdateSettings({
+                  ...settings,
+                  layout: {
+                    ...(settings.layout || { mode: 'carousel', cardSize: 'M', heroMode: 'on', columnsAuto: true, manualColumns: 5 }),
+                    showHeader: next,
+                  },
+                });
+              }}
+              className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
+                showHeader ? 'text-white/65 hover:text-white' : 'text-rose-400 hover:text-rose-300'
+              }`}
+              title={showHeader ? 'Hide top system navigation bar' : 'Show top system navigation bar'}
+            >
+              <PanelTop className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{showHeader ? 'Header on' : 'Header off'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setIsSettingsOpen(true)}

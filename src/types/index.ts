@@ -43,6 +43,7 @@ export interface LayoutSettings {
   columnsAuto: boolean;
   manualColumns: number; // 3 to 10
   heroMode: HeroMode;
+  showHeader?: boolean;
 }
 
 export interface HardwareState {

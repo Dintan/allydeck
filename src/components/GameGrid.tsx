@@ -16,6 +16,7 @@ interface GameGridProps {
   onAddGame?: () => void;
   layout?: LayoutSettings;
   playingGameId?: string;
+  showHeader?: boolean;
 }
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -38,6 +39,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
   onAddGame,
   layout,
   playingGameId,
+  showHeader,
 }) => {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const activeCardRef = React.useRef<HTMLDivElement>(null);
@@ -46,6 +48,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
   const cardSize = layout?.cardSize || 'M';
   const cardShape = layout?.cardShape || 'vertical';
   const heroMode = layout?.heroMode || 'on';
+  const showHeaderResolved = showHeader ?? layout?.showHeader ?? (heroMode !== 'compact');
   const isSquare = cardShape === 'square';
   const columnsAuto = layout?.columnsAuto ?? true;
   const manualCols = layout?.manualColumns || 5;
@@ -161,6 +164,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
                   size={cardSize}
                   shape={cardShape}
                   heroMode={heroMode}
+                  showHeader={showHeaderResolved}
                   onSelect={() => onSelectIndex(index)}
                   onLaunch={() => onLaunchGame(game)}
                   onOpenDetails={onOpenDetails ? () => onOpenDetails(game) : undefined}
@@ -264,6 +268,7 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
                   size={cardSize}
                   shape={cardShape}
                   heroMode={heroMode}
+                  showHeader={showHeaderResolved}
                   viewMode="grid"
                   className="w-full h-full"
                   onSelect={() => onSelectIndex(index)}
