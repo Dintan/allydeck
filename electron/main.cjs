@@ -122,7 +122,7 @@ function startEmbeddedBackend(port = 3456) {
       const { getMountedDrives, scanRealSteamGames, scanRealEpicGames, scanRealGOGGames, scanRealXboxGames, scanRealDirectoryGames, launchRealProcess, isPidAlive, isDirectoryProcessActive } = require('../dist-server/nativeScanners.cjs');
       const { listSubdirectories } = require('../dist-server/directoryExplorer.cjs');
       const { pickBestTitleMatch, isCloseTitleMatch, scoreTitleMatch, searchQueryVariants } = require('../dist-server/titleMatch.cjs');
-      const { resolveMultiSourceMetadata, searchStoreArtwork } = require('../dist-server/metadataProviders.cjs');
+      const { resolveMultiSourceMetadata, searchStoreArtwork, fetchHltbMetadata, searchHltbCandidates } = require('../dist-server/metadataProviders.cjs');
 
       serverApp.get('/api/drives', (req, res) => {
         res.json({ success: true, drives: getMountedDrives() });
@@ -206,6 +206,7 @@ function startEmbeddedBackend(port = 3456) {
         }
       });
 
+      
       // Open Native Folder Dialog: POST /api/browse-folder
       serverApp.post('/api/browse-folder', async (req, res) => {
         try {
@@ -250,6 +251,52 @@ function startEmbeddedBackend(port = 3456) {
 
       serverApp.get('/api/hardware/telemetry', (req, res) => {
         res.json({ success: true, telemetry: hardwareDaemon.getTelemetry() });
+      });
+
+      // HowLongToBeat Search: POST & GET /api/metadata/hltb
+      serverApp.post('/api/metadata/hltb', async (req, res) => {
+        try {
+          const b = req.body || {};
+          const title = String(b.title || '').trim();
+          const query = String(b.query || title).trim();
+          const wantsCandidates = Boolean(b.candidates || b.query);
+
+          if (wantsCandidates) {
+            const candidates = await searchHltbCandidates(query);
+            return res.json({ success: true, candidates });
+          }
+
+          if (!title) {
+            return res.json({ success: true, hltb: null });
+          }
+          const hltb = await fetchHltbMetadata(title);
+          res.json({ success: true, hltb });
+        } catch (e) {
+          console.error('[API HLTB Search Error]', e);
+          res.status(500).json({ success: false, error: e.message, hltb: null, candidates: [] });
+        }
+      });
+
+      serverApp.get('/api/metadata/hltb', async (req, res) => {
+        try {
+          const title = String(req.query.title || '').trim();
+          const query = String(req.query.query || title).trim();
+          const wantsCandidates = req.query.candidates === 'true' || Boolean(req.query.query);
+
+          if (wantsCandidates) {
+            const candidates = await searchHltbCandidates(query);
+            return res.json({ success: true, candidates });
+          }
+
+          if (!title) {
+            return res.json({ success: true, hltb: null });
+          }
+          const hltb = await fetchHltbMetadata(title);
+          res.json({ success: true, hltb });
+        } catch (e) {
+          console.error('[API HLTB Search Error]', e);
+          res.status(500).json({ success: false, error: e.message, hltb: null, candidates: [] });
+        }
       });
 
       serverApp.post('/api/hardware/volume', (req, res) => {

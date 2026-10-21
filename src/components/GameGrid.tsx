@@ -3,7 +3,7 @@ import { Game, LayoutSettings } from '../types';
 import { GameCard } from './GameCard';
 import { getStorageBadge } from '../utils/storageBadge';
 import { ControllerBadge } from './ControllerBadge';
-import { Search, Plus, Play, SlidersHorizontal, Heart, HardDrive, Star } from 'lucide-react';
+import { Search, Plus, Play, SlidersHorizontal, Heart, HardDrive, Star, Clock } from 'lucide-react';
 
 interface GameGridProps {
   games: Game[];
@@ -140,6 +140,15 @@ export const GameGrid: React.FC<GameGridProps> = React.memo(({
                             {storageBadge.letter}:
                           </span>
                         )}
+                        {game.hltb?.main ? (
+                          <span
+                            className="inline-flex items-center gap-1 font-mono text-[10px] text-sky-300 bg-sky-950/50 px-1.5 py-[1px] rounded border border-sky-500/20"
+                            title={`HowLongToBeat: ${game.hltb.main}h Story · ${game.hltb.extra}h Extra · ${game.hltb.completionist}h 100%`}
+                          >
+                            <Clock className="w-2.5 h-2.5 text-sky-400" />
+                            {game.hltb.main}h
+                          </span>
+                        ) : null}
                         {game.rating ? (
                           <span className="inline-flex items-center gap-1 font-mono text-[10px] text-amber-300 bg-black/40 px-1.5 py-[1px] rounded border border-white/[0.07]">
                             <Star className="w-2.5 h-2.5 fill-amber-400 text-amber-400" />

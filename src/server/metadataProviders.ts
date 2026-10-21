@@ -1343,3 +1343,321 @@ export async function searchStoreArtwork(
   return result;
 }
 
+// ============================================================================
+// HowLongToBeat (HLTB) Provider
+// ============================================================================
+
+export interface HltbResult {
+  main: number;          // Main story hours
+  extra: number;         // Main + extra hours
+  completionist: number; // 100% completionist hours
+  hltbId?: number;
+  gameName?: string;
+}
+
+let cachedHltbSearchEndpoint: string | null = null;
+let cachedHltbEndpointExpiresAt: number = 0;
+let cachedHltbAuth: { token: string; hpKey: string | null; hpVal: string | null; expiresAt: number } | null = null;
+
+export function cleanHltbString(str: string): string {
+  return str
+    .replace(/[’‘`´]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[™®©]/g, '')
+    .replace(/[–—−]/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function extractHltbId(str: string): string | null {
+  const trimmed = str.trim();
+  const urlMatch = trimmed.match(/(?:howlongtobeat\.com\/game\/)(\d+)/i);
+  if (urlMatch) return urlMatch[1];
+  const idMatch = trimmed.match(/^(?:id:?|#)?(\d{2,8})$/i);
+  if (idMatch) return idMatch[1];
+  return null;
+}
+
+export async function fetchHltbById(id: string | number, userAgent: string): Promise<HltbResult | null> {
+  try {
+    const res = await fetch(`https://howlongtobeat.com/game/${id}`, {
+      headers: {
+        'User-Agent': userAgent,
+        'Referer': 'https://howlongtobeat.com/',
+      },
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([^<]+)<\/script>/);
+    if (!m) return null;
+    const nextData = JSON.parse(m[1]);
+    const game = nextData?.props?.pageProps?.game?.data?.game?.[0];
+    if (!game) return null;
+    return {
+      gameName: game.game_name,
+      hltbId: Number(game.game_id || id),
+      main: Math.round((game.comp_main || 0) / 3600),
+      extra: Math.round((game.comp_plus || 0) / 3600),
+      completionist: Math.round((game.comp_100 || 0) / 3600),
+    };
+  } catch (err) {
+    console.warn(`[HLTB] Failed to fetch game by ID ${id}:`, err);
+    return null;
+  }
+}
+
+async function getHltbSearchEndpoint(userAgent: string): Promise<string> {
+  if (cachedHltbSearchEndpoint && Date.now() < cachedHltbEndpointExpiresAt) {
+    return cachedHltbSearchEndpoint;
+  }
+  try {
+    const baseRes = await fetch('https://howlongtobeat.com/', {
+      headers: { 'User-Agent': userAgent },
+    });
+    if (baseRes.ok) {
+      const html = await baseRes.text();
+      const scriptMatches = [...html.matchAll(/src="(\/_next\/static\/chunks\/[^"]+\.js)"/g)].map((m) => m[1]);
+      for (const src of scriptMatches) {
+        try {
+          const sRes = await fetch(`https://howlongtobeat.com${src}`, {
+            headers: { 'User-Agent': userAgent },
+          });
+          if (sRes.ok) {
+            const sText = await sRes.text();
+            const m = sText.match(/fetch\s*\(\s*["']\/api\/([a-zA-Z0-9_/]+)[^"']*["']\s*,\s*\{[^}]*method:\s*["']POST["']/i);
+            if (m) {
+              cachedHltbSearchEndpoint = `/api/${m[1].replace(/\/+$/, '')}`;
+              cachedHltbEndpointExpiresAt = Date.now() + 12 * 3600 * 1000; // 12 hours
+              return cachedHltbSearchEndpoint;
+            }
+          }
+        } catch {
+          // ignore chunk error
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[HLTB] Failed to parse chunks for search endpoint, using fallback:', err);
+  }
+  return '/api/search/site';
+}
+
+async function getHltbAuth(searchEndpoint: string, userAgent: string): Promise<{ token: string; hpKey: string | null; hpVal: string | null } | null> {
+  if (cachedHltbAuth && Date.now() < cachedHltbAuth.expiresAt) {
+    return cachedHltbAuth;
+  }
+  try {
+    const initUrl = `https://howlongtobeat.com${searchEndpoint}/init?t=${Date.now()}`;
+    const initRes = await fetch(initUrl, {
+      headers: {
+        'User-Agent': userAgent,
+        'Referer': 'https://howlongtobeat.com/',
+        'Origin': 'https://howlongtobeat.com',
+      },
+    });
+    if (!initRes.ok) return null;
+    const initData: any = await initRes.json();
+    let hpKey: string | null = null;
+    let hpVal: string | null = null;
+    for (const [k, v] of Object.entries(initData)) {
+      if (/key/i.test(k)) hpKey = String(v);
+      if (/val/i.test(k)) hpVal = String(v);
+    }
+    cachedHltbAuth = {
+      token: String(initData.token || ''),
+      hpKey,
+      hpVal,
+      expiresAt: Date.now() + 15 * 60 * 1000, // 15 minutes
+    };
+    return cachedHltbAuth;
+  } catch (err) {
+    console.warn('[HLTB] Failed to get session token:', err);
+    return null;
+  }
+}
+
+async function executeHltbSearch(searchTerms: string[], userAgent: string, size = 15): Promise<any[]> {
+  if (!searchTerms.length) return [];
+  const endpoint = await getHltbSearchEndpoint(userAgent);
+  let auth = await getHltbAuth(endpoint, userAgent);
+  if (!auth) return [];
+
+  const postSearch = async (authToken: string, hpKey: string | null, hpVal: string | null) => {
+    const payload = {
+      searchType: 'games',
+      searchTerms,
+      searchPage: 1,
+      size,
+      searchOptions: {
+        games: {
+          userId: 0,
+          platform: '',
+          sortCategory: 'popular',
+          rangeCategory: 'main',
+          rangeTime: { min: 0, max: 0 },
+          gameplay: { perspective: '', flow: '', genre: '' },
+          modifier: '',
+        },
+        users: { sortCategory: 'postcount' },
+        filter: '',
+        sort: 0,
+        randomizer: 0,
+      },
+    };
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: '*/*',
+      'User-Agent': userAgent,
+      Referer: 'https://howlongtobeat.com/',
+      Origin: 'https://howlongtobeat.com',
+      'x-auth-token': authToken,
+    };
+    if (hpKey && hpVal) {
+      headers['x-hp-key'] = hpKey;
+      headers['x-hp-val'] = hpVal;
+    }
+
+    return await fetch(`https://howlongtobeat.com${endpoint}`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  };
+
+  let res = await postSearch(auth.token, auth.hpKey, auth.hpVal);
+  if (res.status === 401 || res.status === 403) {
+    cachedHltbAuth = null;
+    auth = await getHltbAuth(endpoint, userAgent);
+    if (auth) {
+      res = await postSearch(auth.token, auth.hpKey, auth.hpVal);
+    }
+  }
+
+  if (!res.ok) return [];
+  const json: any = await res.json();
+  return Array.isArray(json?.data) ? json.data : [];
+}
+
+function getHltbSearchQueryVariations(rawQuery: string): string[][] {
+  const cleaned = cleanHltbString(rawQuery);
+  if (!cleaned) return [];
+
+  const variations: string[][] = [];
+  const primaryTerms = cleaned.split(/\s+/).filter(Boolean);
+  if (primaryTerms.length > 0) variations.push(primaryTerms);
+
+  // Variation 2: Strip punctuation / hyphens (e.g. Marvel's -> Marvels, Spider-Man -> Spider Man)
+  const strippedPunct = cleaned.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const strippedTerms = strippedPunct.split(/\s+/).filter(Boolean);
+  if (strippedTerms.length > 0 && strippedPunct !== cleaned) {
+    variations.push(strippedTerms);
+  }
+
+  // Variation 3: Strip common edition fluff
+  const strippedEdition = cleaned
+    .replace(/ - (?:Game of the Year|GOTY|Complete|Definitive|Enhanced|Collector's|Digital Deluxe|Deluxe|Standard) Edition/gi, '')
+    .replace(/\b(?:Game of the Year|GOTY|Complete|Definitive|Enhanced|Deluxe) Edition\b/gi, '')
+    .replace(/\b(?:Remastered|Remake)\b/gi, '')
+    .trim();
+  const editionTerms = strippedEdition.split(/\s+/).filter(Boolean);
+  if (editionTerms.length > 0 && strippedEdition !== cleaned && strippedEdition !== strippedPunct) {
+    variations.push(editionTerms);
+  }
+
+  // Variation 4: Subtitle cutoff (e.g. "Marvel's Spider-Man: Miles Morales" -> "Marvel's Spider-Man")
+  if (cleaned.includes(':') || cleaned.includes(' - ')) {
+    const mainTitle = cleaned.split(/[:\-]/)[0].trim();
+    const mainTerms = mainTitle.split(/\s+/).filter(Boolean);
+    if (mainTerms.length > 0 && mainTitle !== cleaned) {
+      variations.push(mainTerms);
+    }
+  }
+
+  return variations;
+}
+
+export async function fetchHltbMetadata(title: string): Promise<HltbResult | null> {
+  const rawTitle = title.trim();
+  if (!rawTitle) return null;
+
+  const userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+
+  const directId = extractHltbId(rawTitle);
+  if (directId) {
+    const directResult = await fetchHltbById(directId, userAgent);
+    if (directResult) return directResult;
+  }
+
+  const cleaned = cleanHltbString(rawTitle);
+  const variations = getHltbSearchQueryVariations(rawTitle);
+
+  try {
+    for (const terms of variations) {
+      const data = await executeHltbSearch(terms, userAgent, 10);
+      if (data && data.length > 0) {
+        const best = pickBestTitleMatch(cleaned, data, (item: any) => item.game_name || '', 180);
+        const match = best || data[0];
+        if (match) {
+          return {
+            gameName: match.game_name,
+            hltbId: match.game_id,
+            main: Math.round((match.comp_main || 0) / 3600),
+            extra: Math.round((match.comp_plus || 0) / 3600),
+            completionist: Math.round((match.comp_100 || 0) / 3600),
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[HLTB] Search error:', err);
+  }
+  return null;
+}
+
+export async function searchHltbCandidates(query: string): Promise<HltbResult[]> {
+  const rawQuery = query.trim();
+  if (!rawQuery) return [];
+
+  const userAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36';
+
+  const results: HltbResult[] = [];
+  const seenIds = new Set<number>();
+
+  const directId = extractHltbId(rawQuery);
+  if (directId) {
+    const directResult = await fetchHltbById(directId, userAgent);
+    if (directResult && directResult.hltbId) {
+      results.push(directResult);
+      seenIds.add(directResult.hltbId);
+    }
+  }
+
+  const variations = getHltbSearchQueryVariations(rawQuery);
+
+  try {
+    for (const terms of variations) {
+      const data = await executeHltbSearch(terms, userAgent, 15);
+      if (data && data.length > 0) {
+        for (const item of data) {
+          const id = Number(item.game_id);
+          if (id && !seenIds.has(id)) {
+            seenIds.add(id);
+            results.push({
+              gameName: item.game_name,
+              hltbId: id,
+              main: Math.round((item.comp_main || 0) / 3600),
+              extra: Math.round((item.comp_plus || 0) / 3600),
+              completionist: Math.round((item.comp_100 || 0) / 3600),
+            });
+          }
+        }
+        if (results.length >= 3) break;
+      }
+    }
+  } catch (err) {
+    console.warn('[HLTB] Candidate search error:', err);
+  }
+
+  return results;
+}

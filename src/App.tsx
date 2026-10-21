@@ -22,6 +22,7 @@ import { NowPlayingBar } from './components/NowPlayingBar';
 import { ControllerBadge } from './components/ControllerBadge';
 import { PanelTop } from 'lucide-react';
 import { SteamGridDbService } from './services/metadata/steamGridDb';
+import { fetchGameHltb } from './services/metadata/howLongToBeat';
 
 const libraryManager = new LibraryManager();
 const hardwareService = new HardwareService();
@@ -68,7 +69,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   soundEnabled: true,
 };
 
-const AMBIENT_CROSSFADE_MS = 700;
 
 /**
  * Fullscreen "Ambient Key Art Bloom" for the focused game.
@@ -79,67 +79,103 @@ const AmbientBackdrop: React.FC<{ gameId: string | undefined; imageUrl: string |
   gameId,
   imageUrl,
 }) => {
-  const [curr, setCurr] = useState<{ id?: string; url?: string; shown: boolean }>(() => ({
-    id: gameId,
-    url: imageUrl,
-    shown: Boolean(imageUrl),
-  }));
-  const [prev, setPrev] = useState<{ url?: string } | null>(null);
-  const currRef = useRef(curr);
-  currRef.current = curr;
-  const aliveRef = useRef(true);
-  const timersRef = useRef<number[]>([]);
+  const [layers, setLayers] = useState<[
+    { url: string | null; opacity: number },
+    { url: string | null; opacity: number }
+  ]>(() => [
+    { url: imageUrl || null, opacity: imageUrl ? 0.35 : 0 },
+    { url: null, opacity: 0 },
+  ]);
+
+  const activeBufferRef = useRef<0 | 1>(0);
+  const activeUrlRef = useRef<string | null>(imageUrl || null);
+  const reqSeqRef = useRef<number>(0);
+  const aliveRef = useRef<boolean>(true);
 
   useEffect(() => {
     aliveRef.current = true;
-    const timers = timersRef.current;
     return () => {
       aliveRef.current = false;
-      timers.forEach(t => window.clearTimeout(t));
     };
   }, []);
 
   useEffect(() => {
-    const current = currRef.current;
-    if (imageUrl === current.url && gameId === current.id) return;
+    const targetUrl = imageUrl ? imageUrl.trim() : null;
+    if (targetUrl === activeUrlRef.current) return;
 
-    const oldUrl = current.url;
-    if (!aliveRef.current) return;
-    setPrev(oldUrl ? { url: oldUrl } : null);
-    setCurr({ id: gameId, url: imageUrl, shown: false });
+    const currentReq = ++reqSeqRef.current;
 
-    // Double rAF: guarantee the hidden outgoing layer is painted at opacity 0
-    // before we flip the incoming layer's opacity target on.
-    timersRef.current.push(window.setTimeout(() => {
-      if (!aliveRef.current) return;
-      requestAnimationFrame(() => {
-        if (!aliveRef.current) return;
-        setCurr({ id: gameId, url: imageUrl, shown: true });
-        timersRef.current.push(window.setTimeout(() => {
-          if (aliveRef.current) setPrev(null);
-        }, AMBIENT_CROSSFADE_MS + 60));
+    // If targetUrl is empty/null, smoothly fade out both buffers into the obsidian canvas
+    if (!targetUrl) {
+      activeUrlRef.current = null;
+      setLayers(([l0, l1]) => [
+        { ...l0, opacity: 0 },
+        { ...l1, opacity: 0 },
+      ]);
+      return;
+    }
+
+    // Preload & decode image in background before initiating crossfade
+    const img = new Image();
+    img.src = targetUrl;
+
+    const startCrossfade = () => {
+      if (!aliveRef.current || reqSeqRef.current !== currentReq) return;
+
+      activeUrlRef.current = targetUrl;
+      const currentActive = activeBufferRef.current;
+      const nextBuffer = currentActive === 0 ? 1 : 0;
+
+      // Step 1: Assign new image URL to nextBuffer while keeping opacity at 0
+      setLayers(prev => {
+        const next = [...prev] as [typeof prev[0], typeof prev[1]];
+        next[nextBuffer] = { url: targetUrl, opacity: 0 };
+        return next;
       });
-    }, 32));
+
+      // Step 2: Next frame, crossfade! Next buffer to 0.35, current active buffer to 0
+      requestAnimationFrame(() => {
+        if (!aliveRef.current || reqSeqRef.current !== currentReq) return;
+        requestAnimationFrame(() => {
+          if (!aliveRef.current || reqSeqRef.current !== currentReq) return;
+          setLayers(prev => {
+            const next = [...prev] as [typeof prev[0], typeof prev[1]];
+            next[nextBuffer] = { url: targetUrl, opacity: 0.35 };
+            next[currentActive] = { ...next[currentActive], opacity: 0 };
+            return next;
+          });
+          activeBufferRef.current = nextBuffer;
+        });
+      });
+    };
+
+    if (typeof img.decode === 'function') {
+      img.decode().then(startCrossfade).catch(startCrossfade);
+    } else {
+      img.onload = startCrossfade;
+      img.onerror = startCrossfade;
+    }
   }, [imageUrl, gameId]);
 
-  if (prev === null && !curr.url) return null;
-
   return (
-    <div className="fixed inset-0 pointer-events-none overflow-hidden opacity-100 transition-opacity duration-700 ease-out z-0">
-      {prev?.url ? (
-        <div
-          className="absolute -inset-12 bg-cover bg-center filter blur-3xl saturate-150 opacity-35 scale-110 transition-opacity duration-700 ease-out"
-          style={{ backgroundImage: `url("${prev.url}")` }}
-          onTransitionEnd={() => setPrev(null)}
-        />
-      ) : null}
-      {curr.url ? (
-        <div
-          key={curr.id}
-          className={`absolute -inset-12 bg-cover bg-center filter blur-3xl saturate-150 scale-110 transition-opacity duration-700 ease-out ${curr.shown ? 'opacity-35' : 'opacity-0'}`}
-          style={{ backgroundImage: `url("${curr.url}")` }}
-        />
-      ) : null}
+    <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+      {/* Buffer Layer 0 */}
+      <div
+        className="absolute -inset-12 bg-cover bg-center filter blur-3xl saturate-150 scale-110 transition-opacity duration-700 ease-out will-change-[opacity]"
+        style={{
+          backgroundImage: layers[0].url ? `url("${layers[0].url}")` : undefined,
+          opacity: layers[0].opacity,
+        }}
+      />
+      {/* Buffer Layer 1 */}
+      <div
+        className="absolute -inset-12 bg-cover bg-center filter blur-3xl saturate-150 scale-110 transition-opacity duration-700 ease-out will-change-[opacity]"
+        style={{
+          backgroundImage: layers[1].url ? `url("${layers[1].url}")` : undefined,
+          opacity: layers[1].opacity,
+        }}
+      />
+      {/* Atmospheric Vignette Gradient Overlay */}
       <div className="absolute inset-0 bg-gradient-to-b from-[#08090c]/65 via-[#08090c]/75 to-[#08090c]/95" />
     </div>
   );
@@ -521,6 +557,35 @@ export const App: React.FC = () => {
 
     return () => window.clearTimeout(timer);
   }, [activeGame, settings.metadata]);
+  // Automatically fetch HowLongToBeat completion times if not yet cached on activeGame
+  const enrichedHltbIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!activeGame || activeGame.hltb) return;
+    if (enrichedHltbIdsRef.current.has(activeGame.id)) return;
+
+    const targetId = activeGame.id;
+    const targetTitle = activeGame.title;
+
+    const timer = window.setTimeout(async () => {
+      enrichedHltbIdsRef.current.add(targetId);
+      try {
+        const hltb = await fetchGameHltb(targetTitle);
+        if (hltb) {
+          const latestSaved = libraryManager.getSavedGames().find((g) => g.id === targetId) || activeGame;
+          const updatedGame: Game = {
+            ...latestSaved,
+            hltb,
+          };
+          const updatedList = libraryManager.updateGame(updatedGame);
+          setGames(updatedList);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    }, 280);
+
+    return () => window.clearTimeout(timer);
+  }, [activeGame]);
 
   // Actions
   const handleEndPlaySession = useCallback(() => {

@@ -170,6 +170,16 @@ export const HeroBanner: React.FC<HeroBannerProps> = React.memo(({
 
           {/* Right: Actions & Stats */}
           <div className="flex items-center gap-2 shrink-0">
+            {game.hltb?.main ? (
+              <div
+                className="hidden sm:flex items-center gap-1 font-mono text-xs text-sky-300 bg-sky-950/40 backdrop-blur-md px-2 py-1 rounded-md border border-sky-500/25 mr-1"
+                title={`HowLongToBeat: ${game.hltb.main}h Story · ${game.hltb.extra}h Extra · ${game.hltb.completionist}h 100%`}
+              >
+                <Clock className="w-3 h-3 text-sky-400 shrink-0" />
+                <span>{game.hltb.main}h</span>
+              </div>
+            ) : null}
+
             {game.rating ? (
               <div className="hidden sm:flex items-center gap-1 font-mono text-xs text-white/90 bg-black/40 backdrop-blur-md px-2 py-1 rounded-md border border-white/[0.06] mr-1">
                 <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400 shrink-0" />

@@ -1,4 +1,4 @@
-import { Game, ScannerSettings } from '../../types';
+import { Game, ScannerSettings, HltbData } from '../../types';
 
 const STORAGE_KEY = 'allydeck_verified_games_v4';
 const HIDDEN_STORAGE_KEY = 'allydeck_hidden_games_v1';
@@ -23,6 +23,7 @@ export type GameMeta = {
   genres?: string[];
   playTimeMinutes?: number;
   lastPlayed?: number;
+  hltb?: HltbData;
 };
 
 const NON_GAME_PATTERNS = [
@@ -312,6 +313,7 @@ export class LibraryManager {
         genres: game.genres,
         playTimeMinutes: game.playTimeMinutes,
         lastPlayed: game.lastPlayed,
+        hltb: game.hltb,
       };
 
       // 1. Store the full payload ONCE under canonical ID
@@ -385,6 +387,7 @@ export class LibraryManager {
       genres: meta.genres && meta.genres.length > 0 ? meta.genres : game.genres,
       playTimeMinutes: Math.max(game.playTimeMinutes, meta.playTimeMinutes ?? 0),
       lastPlayed: meta.lastPlayed || game.lastPlayed,
+      hltb: meta.hltb || game.hltb,
     };
   }
 
@@ -456,11 +459,13 @@ export class LibraryManager {
               const nextCover = g.coverUrl || vm.coverUrl;
               const nextHero = g.heroUrl || vm.heroUrl;
               const nextLogo = g.logoUrl || vm.logoUrl;
+              const nextHltb = g.hltb || vm.hltb;
               if (
                 nextSquare !== g.squareCoverUrl ||
                 nextCover !== g.coverUrl ||
                 nextHero !== g.heroUrl ||
-                nextLogo !== g.logoUrl
+                nextLogo !== g.logoUrl ||
+                nextHltb !== g.hltb
               ) {
                 recoveredFromVault = true;
                 return {
@@ -469,6 +474,7 @@ export class LibraryManager {
                   coverUrl: nextCover,
                   heroUrl: nextHero,
                   logoUrl: nextLogo,
+                  hltb: nextHltb,
                 };
               }
               return g;
@@ -528,6 +534,7 @@ export class LibraryManager {
           genres: g.genres,
           playTimeMinutes: g.playTimeMinutes,
           lastPlayed: g.lastPlayed,
+          hltb: g.hltb || vault.data[canonicalId]?.hltb,
         };
         vault.aliases[canonicalId] = canonicalId;
         vault.aliases[canonicalId.toLowerCase()] = canonicalId;
@@ -615,6 +622,7 @@ export class LibraryManager {
             squareCoverUrl: old.squareCoverUrl || vm?.squareCoverUrl || game.squareCoverUrl,
             heroUrl: old.heroUrl || vm?.heroUrl || game.heroUrl,
             logoUrl: old.logoUrl || vm?.logoUrl || game.logoUrl,
+            hltb: old.hltb || vm?.hltb || game.hltb,
           };
         }
 
@@ -635,6 +643,7 @@ export class LibraryManager {
           rating: old.rating !== undefined ? old.rating : game.rating,
           ratingDesc: old.ratingDesc || game.ratingDesc,
           genres: old.genres && old.genres.length > 0 ? old.genres : game.genres,
+          hltb: old.hltb || vm?.hltb || game.hltb,
         };
       }
       // Game not in current saved list (e.g. drive was disconnected last scan).

@@ -1,5 +1,13 @@
 export type GameSource = 'steam' | 'epic' | 'xbox' | 'gog' | 'sideload' | 'emulator';
 
+export interface HltbData {
+  main: number;          // Main story hours
+  extra: number;         // Main + extra hours
+  completionist: number; // 100% completionist hours
+  hltbId?: number;
+  gameName?: string;
+}
+
 export interface Game {
   id: string;
   title: string;
@@ -27,6 +35,7 @@ export interface Game {
   tags?: string[];
   emulatorName?: string;
   romPath?: string;
+  hltb?: HltbData;
 }
 
 export type DeviceKind = 'handheld' | 'laptop' | 'desktop';

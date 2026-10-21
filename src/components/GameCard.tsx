@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Game } from '../types';
-import { Heart, Gamepad2, Play } from 'lucide-react';
+import { Heart, Gamepad2, Play, Clock } from 'lucide-react';
 import { soundEngine } from '../services/sound/soundEngine';
 
 interface GameCardProps {
@@ -29,12 +29,14 @@ export const GameCard: React.FC<GameCardProps> = ({
   shape = 'vertical',
   heroMode = 'on',
   showHeader = true,
+  viewMode = 'carousel',
   className = '',
 }) => {
   const [coverFailed, setCoverFailed] = useState(false);
 
   const isSquare = shape === 'square';
   const isExpandedStage = heroMode === 'compact' || heroMode === 'off';
+  const showCardInfo = viewMode === 'grid' && heroMode === 'off';
 
   // In Xbox/Switch square mode: strictly prefer dedicated squareCoverUrl; fallback gracefully if not yet assigned
   const preferredImage = isSquare
@@ -83,10 +85,10 @@ export const GameCard: React.FC<GameCardProps> = ({
                 ? 'w-[min(330px,44vh)] h-[min(330px,44vh)]'
                 : 'w-[min(270px,36vh)] h-[min(270px,36vh)]'
           : size === 'S' // on (full)
-            ? 'w-[min(175px,23vh)] h-[min(175px,23vh)]'
+            ? 'w-[min(200px,26vh)] h-[min(200px,26vh)]'
             : size === 'L'
-              ? 'w-[min(250px,33vh)] h-[min(250px,33vh)]'
-              : 'w-[min(210px,27vh)] h-[min(210px,27vh)]'
+              ? 'w-[min(285px,37vh)] h-[min(285px,37vh)]'
+              : 'w-[min(240px,31vh)] h-[min(240px,31vh)]'
       : heroMode === 'off'
         ? size === 'S'
           ? 'w-[min(180px,22.6vh)] h-[min(270px,34vh)]'
@@ -106,10 +108,10 @@ export const GameCard: React.FC<GameCardProps> = ({
                 ? 'w-[min(220px,29.3vh)] h-[min(330px,44vh)]'
                 : 'w-[min(180px,24vh)] h-[min(270px,36vh)]'
           : size === 'S' // on (full)
-            ? 'w-[min(116px,15vh)] h-[min(175px,23vh)]'
+            ? 'w-[min(134px,17.3vh)] h-[min(200px,26vh)]'
             : size === 'L'
-              ? 'w-[min(166px,22vh)] h-[min(250px,33vh)]'
-              : 'w-[min(140px,18vh)] h-[min(210px,27vh)]'
+              ? 'w-[min(190px,24.6vh)] h-[min(285px,37vh)]'
+              : 'w-[min(160px,20.6vh)] h-[min(240px,31vh)]'
   );
 
   const displayImage = (!coverFailed && preferredImage) ? preferredImage : undefined;
@@ -164,8 +166,10 @@ export const GameCard: React.FC<GameCardProps> = ({
         </div>
       )}
 
-      {/* Clean Bottom Legibility Scrim */}
-      <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-[#08090c]/95 via-[#08090c]/60 to-transparent pointer-events-none" />
+      {/* Clean Bottom Legibility Scrim (only when card info is shown) */}
+      {showCardInfo && (
+        <div className="absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-[#08090c]/95 via-[#08090c]/60 to-transparent pointer-events-none" />
+      )}
 
       {/* Minimal Top Row: Playing indicator & Favorite badge */}
       <div className="relative z-10 flex items-center justify-between min-h-[24px]">
@@ -187,41 +191,52 @@ export const GameCard: React.FC<GameCardProps> = ({
         </div>
       </div>
 
-      {/* Bottom Information & Quick Play Trigger */}
-      <div className="relative z-10 flex items-end justify-between gap-2">
-        <div className="min-w-0 flex-1 space-y-0.5">
-          <h3 className="text-[13px] font-semibold text-white tracking-tight line-clamp-1 drop-shadow">
-            {game.title}
-          </h3>
-          <div className="flex items-center gap-1.5 text-[11px] text-white/65">
-            <span className="truncate">
-              {game.developer && game.developer !== 'Unknown'
-                ? game.developer
-                : (sourceLabels[game.source] || game.source)}
-            </span>
-            {game.rating ? (
-              <span className="font-mono font-medium text-amber-400/95 shrink-0 ml-auto">
-                {game.rating}%
+      {/* Bottom Information & Quick Play Trigger (only displayed in grid mode hero off) */}
+      {showCardInfo && (
+        <div className="relative z-10 flex items-end justify-between gap-2">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <h3 className="text-[13px] font-semibold text-white tracking-tight line-clamp-1 drop-shadow">
+              {game.title}
+            </h3>
+            <div className="flex items-center gap-1.5 text-[11px] text-white/65">
+              <span className="truncate">
+                {game.developer && game.developer !== 'Unknown'
+                  ? game.developer
+                  : (sourceLabels[game.source] || game.source)}
               </span>
-            ) : null}
+              {game.hltb?.main ? (
+                <span
+                  className="font-mono text-[10px] text-sky-300 bg-sky-950/60 px-1 py-[0.5px] rounded border border-sky-500/20 shrink-0 ml-auto flex items-center gap-0.5"
+                  title={`HowLongToBeat: ${game.hltb.main}h Story · ${game.hltb.extra}h Extra · ${game.hltb.completionist}h 100%`}
+                >
+                  <Clock className="w-2.5 h-2.5 text-sky-400" />
+                  {game.hltb.main}h
+                </span>
+              ) : null}
+              {game.rating ? (
+                <span className="font-mono font-medium text-amber-400/95 shrink-0 ml-auto">
+                  {game.rating}%
+                </span>
+              ) : null}
+            </div>
           </div>
-        </div>
 
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            soundEngine.playSelect();
-            onSelect();
-            onLaunch();
-          }}
-          title={`Launch ${game.title}`}
-          className={`w-7 h-7 rounded-lg bg-[#e11d48] hover:bg-[#f43f5e] border border-white/20 text-white flex items-center justify-center shadow-[0_4px_12px_rgba(225,29,72,0.35)] transition-all shrink-0 cursor-pointer ${
-            isFocused ? 'opacity-100 scale-100' : 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100'
-          }`}
-        >
-          <Play className="w-3 h-3 fill-current ml-0.5" />
-        </button>
-      </div>
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              soundEngine.playSelect();
+              onSelect();
+              onLaunch();
+            }}
+            title={`Launch ${game.title}`}
+            className={`w-7 h-7 rounded-lg bg-[#e11d48] hover:bg-[#f43f5e] border border-white/20 text-white flex items-center justify-center shadow-[0_4px_12px_rgba(225,29,72,0.35)] transition-all shrink-0 cursor-pointer ${
+              isFocused ? 'opacity-100 scale-100' : 'opacity-0 scale-90 group-hover:opacity-100 group-hover:scale-100'
+            }`}
+          >
+            <Play className="w-3 h-3 fill-current ml-0.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

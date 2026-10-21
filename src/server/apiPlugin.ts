@@ -18,7 +18,7 @@ import {
   openFileDialogAsync,
 } from './nativeScanners';
 import { Game } from '../types';
-import { searchStoreArtwork } from './metadataProviders';
+import { searchStoreArtwork, fetchHltbMetadata, searchHltbCandidates } from './metadataProviders';
 
 
 export function nativeScannerPlugin(): Plugin {
@@ -294,6 +294,76 @@ export function nativeScannerPlugin(): Plugin {
             developer: opts.developer ? opts.developer.trim() : undefined,
             publisher: opts.publisher ? opts.publisher.trim() : undefined,
           });
+        }
+
+        
+                // 4. HowLongToBeat Search: POST & GET /api/metadata/hltb
+        if (url.startsWith('/api/metadata/hltb') && (req.method === 'GET' || req.method === 'POST')) {
+          try {
+            let title = '';
+            let wantsCandidates = false;
+            let query = '';
+
+            if (req.method === 'POST') {
+              let body = '';
+              req.on('data', (chunk) => { body += chunk; });
+              req.on('end', async () => {
+                try {
+                  const b = body ? JSON.parse(body) : {};
+                  title = String(b.title || '').trim();
+                  query = String(b.query || title).trim();
+                  wantsCandidates = Boolean(b.candidates || b.query);
+
+                  if (wantsCandidates) {
+                    const candidates = await searchHltbCandidates(query);
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end(JSON.stringify({ success: true, candidates }));
+                    return;
+                  }
+
+                  if (!title) {
+                    res.setHeader('Content-Type', 'application/json');
+                    res.end(JSON.stringify({ success: true, hltb: null }));
+                    return;
+                  }
+                  const hltb = await fetchHltbMetadata(title);
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ success: true, hltb }));
+                } catch (err: any) {
+                  res.statusCode = 500;
+                  res.end(JSON.stringify({ success: false, error: err.message, hltb: null, candidates: [] }));
+                }
+              });
+              return;
+            } else {
+              const parsedUrl = new URL(url, 'http://localhost');
+              title = String(parsedUrl.searchParams.get('title') || '').trim();
+              query = String(parsedUrl.searchParams.get('query') || title).trim();
+              wantsCandidates = parsedUrl.searchParams.get('candidates') === 'true' || Boolean(parsedUrl.searchParams.get('query'));
+
+              if (wantsCandidates) {
+                const candidates = await searchHltbCandidates(query);
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: true, candidates }));
+                return;
+              }
+
+              if (!title) {
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: true, hltb: null }));
+                return;
+              }
+              const hltb = await fetchHltbMetadata(title);
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, hltb }));
+              return;
+            }
+          } catch (e: any) {
+            console.error('[API HLTB Search Error]', e);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ success: false, error: e.message, hltb: null, candidates: [] }));
+          }
+          return;
         }
 
         // 5. Open Native Folder Browser Dialog: POST /api/browse-folder
