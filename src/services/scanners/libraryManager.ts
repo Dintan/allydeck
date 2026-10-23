@@ -24,6 +24,8 @@ export type GameMeta = {
   playTimeMinutes?: number;
   lastPlayed?: number;
   hltb?: HltbData;
+  executablePath?: string;
+  launchUri?: string;
 };
 
 const NON_GAME_PATTERNS = [
@@ -314,6 +316,8 @@ export class LibraryManager {
         playTimeMinutes: game.playTimeMinutes,
         lastPlayed: game.lastPlayed,
         hltb: game.hltb,
+        executablePath: game.executablePath,
+        launchUri: game.launchUri,
       };
 
       // 1. Store the full payload ONCE under canonical ID
@@ -370,6 +374,14 @@ export class LibraryManager {
     const meta = vault.data[canonicalId];
     if (!meta) return game;
 
+    const isBogusGogView = (uri?: string) => Boolean(uri && uri.startsWith('goggalaxy://openGameView'));
+    const resolvedExe = meta.executablePath || game.executablePath;
+    const resolvedLaunchUri = (meta.launchUri && !isBogusGogView(meta.launchUri))
+      ? meta.launchUri
+      : (game.launchUri && !isBogusGogView(game.launchUri)
+        ? game.launchUri
+        : (resolvedExe || game.launchUri));
+
     return {
       ...game,
       title: meta.title || game.title,
@@ -388,6 +400,8 @@ export class LibraryManager {
       playTimeMinutes: Math.max(game.playTimeMinutes, meta.playTimeMinutes ?? 0),
       lastPlayed: meta.lastPlayed || game.lastPlayed,
       hltb: meta.hltb || game.hltb,
+      executablePath: resolvedExe,
+      launchUri: resolvedLaunchUri,
     };
   }
 
@@ -455,17 +469,25 @@ export class LibraryManager {
             .map(g => {
               const vm = vault.data[g.id];
               if (!vm) return g;
+              const isBogusGogView = (uri?: string) => Boolean(uri && uri.startsWith('goggalaxy://openGameView'));
               const nextSquare = g.squareCoverUrl || vm.squareCoverUrl;
               const nextCover = g.coverUrl || vm.coverUrl;
               const nextHero = g.heroUrl || vm.heroUrl;
               const nextLogo = g.logoUrl || vm.logoUrl;
               const nextHltb = g.hltb || vm.hltb;
+              const nextExe = g.executablePath || vm.executablePath;
+              const customLaunch = (g.launchUri && !isBogusGogView(g.launchUri))
+                ? g.launchUri
+                : (vm.launchUri && !isBogusGogView(vm.launchUri) ? vm.launchUri : undefined);
+              const nextLaunchUri = customLaunch || nextExe || g.launchUri;
               if (
                 nextSquare !== g.squareCoverUrl ||
                 nextCover !== g.coverUrl ||
                 nextHero !== g.heroUrl ||
                 nextLogo !== g.logoUrl ||
-                nextHltb !== g.hltb
+                nextHltb !== g.hltb ||
+                nextExe !== g.executablePath ||
+                nextLaunchUri !== g.launchUri
               ) {
                 recoveredFromVault = true;
                 return {
@@ -475,6 +497,8 @@ export class LibraryManager {
                   heroUrl: nextHero,
                   logoUrl: nextLogo,
                   hltb: nextHltb,
+                  executablePath: nextExe,
+                  launchUri: nextLaunchUri,
                 };
               }
               return g;
@@ -535,6 +559,8 @@ export class LibraryManager {
           playTimeMinutes: g.playTimeMinutes,
           lastPlayed: g.lastPlayed,
           hltb: g.hltb || vault.data[canonicalId]?.hltb,
+          executablePath: g.executablePath || vault.data[canonicalId]?.executablePath,
+          launchUri: g.launchUri || vault.data[canonicalId]?.launchUri,
         };
         vault.aliases[canonicalId] = canonicalId;
         vault.aliases[canonicalId.toLowerCase()] = canonicalId;
@@ -605,6 +631,13 @@ export class LibraryManager {
       // Start from the in-memory saved state if available (highest priority),
       // then fall back to the persistent metadata vault (survives disconnects).
       if (old) {
+        const isBogusGogView = (uri?: string) => Boolean(uri && uri.startsWith('goggalaxy://openGameView'));
+        const customLaunch = (old.launchUri && !isBogusGogView(old.launchUri))
+          ? old.launchUri
+          : (vm?.launchUri && !isBogusGogView(vm.launchUri) ? vm.launchUri : undefined);
+        const resolvedExe = old.executablePath || vm?.executablePath || game.executablePath;
+        const resolvedLaunchUri = customLaunch || game.executablePath || game.launchUri;
+
         const oldTitleNorm = this.normalizeKey(old.title);
         const gameTitleNorm = this.normalizeKey(game.title);
         const bledFromAnotherGame =
@@ -623,6 +656,8 @@ export class LibraryManager {
             heroUrl: old.heroUrl || vm?.heroUrl || game.heroUrl,
             logoUrl: old.logoUrl || vm?.logoUrl || game.logoUrl,
             hltb: old.hltb || vm?.hltb || game.hltb,
+            executablePath: resolvedExe,
+            launchUri: resolvedLaunchUri,
           };
         }
 
@@ -644,6 +679,8 @@ export class LibraryManager {
           ratingDesc: old.ratingDesc || game.ratingDesc,
           genres: old.genres && old.genres.length > 0 ? old.genres : game.genres,
           hltb: old.hltb || vm?.hltb || game.hltb,
+          executablePath: resolvedExe,
+          launchUri: resolvedLaunchUri,
         };
       }
       // Game not in current saved list (e.g. drive was disconnected last scan).

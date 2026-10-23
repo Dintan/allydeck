@@ -526,6 +526,7 @@ export async function scanRealGOGGames(customPaths: string[] = []): Promise<Game
           seenGameIds.add(gameId);
 
           const fullExe = exe ? (path.isAbsolute(exe) ? exe : path.join(installPath, exe)) : '';
+          const resolvedExe = fullExe && fs.existsSync(fullExe) ? fullExe : undefined;
           const art = await resolveGameArtwork(gameName);
 
           games.push({
@@ -534,8 +535,8 @@ export async function scanRealGOGGames(customPaths: string[] = []): Promise<Game
             source: 'gog',
             appId: gameId,
             installDir: installPath,
-            executablePath: fs.existsSync(fullExe) ? fullExe : undefined,
-            launchUri: `goggalaxy://openGameView/${gameId}`,
+            executablePath: resolvedExe,
+            launchUri: resolvedExe || `goggalaxy://openGameView/${gameId}`,
             coverUrl: art.coverUrl,
             heroUrl: art.heroUrl,
             logoUrl: art.logoUrl,
@@ -608,7 +609,7 @@ export async function scanRealGOGGames(customPaths: string[] = []): Promise<Game
               appId: gameId,
               installDir: gameDir,
               executablePath: primaryExe,
-              launchUri: `goggalaxy://openGameView/${gameId}`,
+              launchUri: primaryExe || `goggalaxy://openGameView/${gameId}`,
               coverUrl: art.coverUrl,
               heroUrl: art.heroUrl,
               logoUrl: art.logoUrl,
@@ -1010,9 +1011,36 @@ export async function launchRealProcess(
       return { success: true };
     }
 
-    let cleanPath = decodeURIComponent(launchUri.replace(/^file:\/\/\/?/, ''));
-    cleanPath = path.normalize(cleanPath);
-    const gameDir = path.dirname(cleanPath);
+    let cleanPath = decodeURIComponent(launchUri.replace(/^file:\/\/\/?/, '')).trim();
+    let targetExe = cleanPath;
+    let targetArgs: string[] = [];
+
+    // Support paths with command-line arguments (e.g. "C:\Path\Game.exe" -arg or C:\Path\Game.exe -arg)
+    if (!fs.existsSync(cleanPath)) {
+      if (cleanPath.startsWith('"')) {
+        const nextQuote = cleanPath.indexOf('"', 1);
+        if (nextQuote > 1) {
+          const candidate = cleanPath.slice(1, nextQuote);
+          if (fs.existsSync(candidate)) {
+            targetExe = candidate;
+            targetArgs = cleanPath.slice(nextQuote + 1).trim().split(/\s+/).filter(Boolean);
+          }
+        }
+      } else {
+        const parts = cleanPath.split(/\s+/);
+        for (let i = parts.length - 1; i >= 1; i--) {
+          const candidate = parts.slice(0, i).join(' ');
+          if (fs.existsSync(candidate)) {
+            targetExe = candidate;
+            targetArgs = parts.slice(i);
+            break;
+          }
+        }
+      }
+    }
+
+    targetExe = path.normalize(targetExe);
+    const gameDir = path.dirname(targetExe);
 
     return await new Promise((resolve) => {
       let settled = false;
@@ -1022,7 +1050,7 @@ export async function launchRealProcess(
         resolve(result);
       };
 
-      const child = spawn(cleanPath, [], {
+      const child = spawn(targetExe, targetArgs, {
         cwd: gameDir,
         detached: true,
         stdio: 'ignore',
