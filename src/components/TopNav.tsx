@@ -2,7 +2,8 @@ import React from 'react';
 import { GameSource, HardwareState, SortOrder } from '../types';
 import {
   Battery, BatteryCharging, BatteryWarning, Flame, ArrowUpDown,
-  Search, SlidersHorizontal, Settings, Heart, Plus, X, Keyboard
+  Search, SlidersHorizontal, Settings, Heart, Plus, X, Keyboard,
+  PanelTop, PanelBottom
 } from 'lucide-react';
 import { ControllerBadge } from './ControllerBadge';
 import { soundEngine } from '../services/sound/soundEngine';
@@ -20,6 +21,9 @@ interface TopNavProps {
   gameCount: number;
   sortOrder?: SortOrder;
   onCycleSort?: () => void;
+  showFooter?: boolean;
+  onToggleHeader?: () => void;
+  onToggleFooter?: () => void;
 }
 
 const SORT_LABELS: Record<SortOrder, string> = {
@@ -42,6 +46,9 @@ export const TopNav: React.FC<TopNavProps> = ({
   gameCount,
   sortOrder = 'recent',
   onCycleSort,
+  showFooter = true,
+  onToggleHeader,
+  onToggleFooter,
 }) => {
   const [timeStr, setTimeStr] = React.useState<string>('');
 
@@ -262,6 +269,36 @@ export const TopNav: React.FC<TopNavProps> = ({
         </div>
 
         <div className="w-[1px] h-4 bg-white/[0.08]" />
+
+        {/* Header & Footer Quick Toggles */}
+        {onToggleHeader && (
+          <button
+            onClick={() => {
+              soundEngine.playSelect();
+              onToggleHeader();
+            }}
+            className="h-8 w-8 hidden sm:flex items-center justify-center rounded-lg text-white/55 hover:text-white hover:bg-white/[0.08] active:scale-95 transition-all shrink-0 cursor-pointer"
+            title="Hide top navigation bar"
+          >
+            <PanelTop className="w-3.5 h-3.5" />
+          </button>
+        )}
+        {onToggleFooter && (
+          <button
+            onClick={() => {
+              soundEngine.playSelect();
+              onToggleFooter();
+            }}
+            className={`h-8 w-8 hidden sm:flex items-center justify-center rounded-lg active:scale-95 transition-all shrink-0 cursor-pointer ${
+              showFooter
+                ? 'text-white/55 hover:text-white hover:bg-white/[0.08]'
+                : 'text-rose-400 hover:text-rose-300 bg-rose-500/10'
+            }`}
+            title={showFooter ? 'Hide bottom footer bar' : 'Show bottom footer bar'}
+          >
+            <PanelBottom className="w-3.5 h-3.5" />
+          </button>
+        )}
 
         {/* Settings */}
         <button

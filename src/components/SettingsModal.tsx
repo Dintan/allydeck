@@ -125,7 +125,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const getTabMaxRows = (tab: SettingsTab, driveCount: number) => {
     switch (tab) {
-      case 'layout': return 6;
+      case 'layout': return 7;
       case 'drives': return Math.max(1, 1 + driveCount + 2);
       case 'stores': return 4;
       case 'fse': return 2;
@@ -182,6 +182,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         update({ ...s, layout: { ...layout, heroMode: nextHeroMode, showHeader: nextShowHeader } });
       } else if (currentRow === 5) {
         update({ ...s, layout: { ...layout, showHeader: dir === 'left' } });
+      } else if (currentRow === 6) {
+        update({ ...s, layout: { ...layout, showFooter: dir === 'left' } });
       }
     } else if (currentTab === 'stores') {
       if (currentRow === 0) update({ ...s, scanner: { ...s.scanner, steamEnabled: dir === 'right' } });
@@ -229,6 +231,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       } else if (currentRow === 5) {
         const currentShowHeader = layout.showHeader ?? (layout.heroMode !== 'compact');
         update({ ...s, layout: { ...layout, showHeader: !currentShowHeader } });
+      } else if (currentRow === 6) {
+        const currentShowFooter = layout.showFooter ?? true;
+        update({ ...s, layout: { ...layout, showFooter: !currentShowFooter } });
       }
     } else if (currentTab === 'stores') {
       if (currentRow === 0) {
@@ -947,6 +952,72 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }}
                     className={`py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
                       !(settings.layout?.showHeader ?? ((settings.layout?.heroMode || 'on') !== 'compact'))
+                        ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
+                        : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    Hidden
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 6: Bottom Footer Bar */}
+              <div 
+                data-settings-row="6" 
+                className={`p-3.5 rounded-2xl bg-white/[0.03] border transition-all space-y-2.5 ${
+                  focusedRowIndex === 6 
+                    ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40' 
+                    : 'border-white/[0.08]'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-xs font-medium text-white/80 block">
+                      Bottom footer bar
+                    </span>
+                    <span className="text-[11px] text-white/50 block mt-0.5">
+                      Console gamepad button legend & quick system actions
+                    </span>
+                  </div>
+                  <span className="text-xs font-medium text-white/60 capitalize">
+                    {(settings.layout?.showFooter ?? true) ? 'Visible' : 'Hidden'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-black/40 border border-white/[0.06]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSelect();
+                      onUpdateSettings({
+                        ...settings,
+                        layout: {
+                          ...(settings.layout || { mode: 'carousel', cardSize: 'M', columnsAuto: true, manualColumns: 5, heroMode: 'on' }),
+                          showFooter: true,
+                        }
+                      });
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                      (settings.layout?.showFooter ?? true)
+                        ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
+                        : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
+                    }`}
+                  >
+                    Visible
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playSelect();
+                      onUpdateSettings({
+                        ...settings,
+                        layout: {
+                          ...(settings.layout || { mode: 'carousel', cardSize: 'M', columnsAuto: true, manualColumns: 5, heroMode: 'on' }),
+                          showFooter: false,
+                        }
+                      });
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer ${
+                      !(settings.layout?.showFooter ?? true)
                         ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
                         : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
                     }`}

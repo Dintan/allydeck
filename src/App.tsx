@@ -20,7 +20,7 @@ import { LaunchOverlay } from './components/LaunchOverlay';
 import { NowPlayingOverlay } from './components/NowPlayingOverlay';
 import { NowPlayingBar } from './components/NowPlayingBar';
 import { ControllerBadge } from './components/ControllerBadge';
-import { PanelTop } from 'lucide-react';
+import { PanelTop, PanelBottom, Heart, Search, Settings, X } from 'lucide-react';
 import { SteamGridDbService } from './services/metadata/steamGridDb';
 import { fetchGameHltb } from './services/metadata/howLongToBeat';
 
@@ -916,6 +916,29 @@ export const App: React.FC = () => {
 
   const heroMode = settings.layout?.heroMode || 'on';
   const showHeader = settings.layout?.showHeader ?? (heroMode !== 'compact');
+  const showFooter = settings.layout?.showFooter ?? true;
+
+  const handleToggleHeader = useCallback(() => {
+    const next = !showHeader;
+    handleUpdateSettings({
+      ...settings,
+      layout: {
+        ...(settings.layout || { mode: 'carousel', cardSize: 'M', heroMode: 'on', columnsAuto: true, manualColumns: 5 }),
+        showHeader: next,
+      },
+    });
+  }, [showHeader, settings, handleUpdateSettings]);
+
+  const handleToggleFooter = useCallback(() => {
+    const next = !showFooter;
+    handleUpdateSettings({
+      ...settings,
+      layout: {
+        ...(settings.layout || { mode: 'carousel', cardSize: 'M', heroMode: 'on', columnsAuto: true, manualColumns: 5 }),
+        showFooter: next,
+      },
+    });
+  }, [showFooter, settings, handleUpdateSettings]);
 
   return (
     <div className="fixed inset-0 w-full h-full bg-[#08090c] text-[#d8dce3] flex flex-col overflow-hidden select-none">
@@ -930,8 +953,8 @@ export const App: React.FC = () => {
 
       {/* Main Interface Shell */}
       <div className="flex-1 flex flex-col justify-between overflow-hidden relative z-10 w-full h-full min-h-0">
-        {/* Top Navigation Bar */}
-        {showHeader && (
+        {/* Top Navigation Bar or Compact Top-Center Category HUD Pill when Header is Hidden */}
+        {showHeader ? (
           <TopNav
             currentFilter={currentFilter}
             onSelectFilter={(f) => {
@@ -948,7 +971,146 @@ export const App: React.FC = () => {
             gameCount={games.length}
             sortOrder={sortOrder}
             onCycleSort={cycleSortOrder}
+            showFooter={showFooter}
+            onToggleHeader={handleToggleHeader}
+            onToggleFooter={handleToggleFooter}
           />
+        ) : (
+          <div className="pt-2 pb-0.5 px-4 flex items-center justify-center shrink-0 z-30">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] max-w-[96vw] overflow-hidden">
+              <button
+                type="button"
+                onClick={() => cycleTab('prev')}
+                className="flex items-center opacity-70 hover:opacity-100 transition-opacity cursor-pointer shrink-0 pr-0.5"
+                title="Previous Category (LB)"
+              >
+                <ControllerBadge button="LB" size="sm" />
+              </button>
+
+              <div
+                className="flex items-center gap-0.5 overflow-x-auto py-0.5 scroll-smooth"
+                style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+              >
+                {([
+                  { id: 'all', label: 'Library' },
+                  { id: 'favorites', label: 'Favorites', isFav: true },
+                  { id: 'steam', label: 'Steam' },
+                  { id: 'epic', label: 'Epic' },
+                  { id: 'xbox', label: 'Game Pass' },
+                  { id: 'gog', label: 'GOG' },
+                  { id: 'emulator', label: 'Emulation' },
+                  { id: 'sideload', label: 'Local' },
+                ] as const).map((tab) => {
+                  const isActive = currentFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playNavMove();
+                        setCurrentFilter(tab.id);
+                        setFocusedIndex(0);
+                      }}
+                      className={`px-2.5 py-0.5 rounded-xl text-[11.5px] whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                        isActive
+                          ? 'text-white font-semibold bg-white/[0.1] border border-white/[0.14] shadow-sm'
+                          : 'text-white/45 font-medium hover:text-white/85 hover:bg-white/[0.04] border border-transparent'
+                      }`}
+                    >
+                      {isActive && !('isFav' in tab && tab.isFav) && (
+                        <span className="w-1.5 h-3 rounded-full bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.85)] shrink-0" />
+                      )}
+                      {'isFav' in tab && tab.isFav && (
+                        <Heart className={`w-3 h-3 shrink-0 ${isActive ? 'fill-rose-500 text-rose-500' : 'text-rose-500/70'}`} />
+                      )}
+                      <span>{tab.label}</span>
+                      {isActive && (
+                        <span className="font-mono text-[10px] px-1.5 py-[0.5px] rounded-full bg-white/15 text-white/90">
+                          {filteredGames.length}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => cycleTab('next')}
+                className="flex items-center opacity-70 hover:opacity-100 transition-opacity cursor-pointer shrink-0 pl-0.5"
+                title="Next Category (RB)"
+              >
+                <ControllerBadge button="RB" size="sm" />
+              </button>
+
+              <div className="w-[1px] h-3.5 bg-white/[0.1] mx-0.5 shrink-0" />
+
+              {searchQuery ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playBack();
+                    setSearchQuery('');
+                  }}
+                  className="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[11px] flex items-center gap-1 hover:bg-rose-500/25 transition-colors cursor-pointer shrink-0"
+                  title="Clear active search filter"
+                >
+                  <span className="max-w-[80px] truncate">"{searchQuery}"</span>
+                  <X className="w-3 h-3 shrink-0" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playDrawer();
+                    setIsKeyboardOpen(true);
+                  }}
+                  className="p-1 rounded-lg text-white/50 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                  title="Search library (Select)"
+                >
+                  <Search className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSelect();
+                  handleToggleHeader();
+                }}
+                className="p-1 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                title="Show top navigation bar"
+              >
+                <PanelTop className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSelect();
+                  handleToggleFooter();
+                }}
+                className={`p-1 rounded-lg transition-colors cursor-pointer shrink-0 ${
+                  showFooter ? 'text-white/50 hover:text-white hover:bg-white/[0.08]' : 'text-rose-400 hover:text-rose-300 hover:bg-white/[0.08]'
+                }`}
+                title={showFooter ? 'Hide bottom footer bar' : 'Show bottom footer bar'}
+              >
+                <PanelBottom className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playDrawer();
+                  setIsSettingsOpen(true);
+                }}
+                className="p-1 rounded-lg text-white/55 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                title="Open Settings (Start)"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Live "Now Playing" Session Strip */}
@@ -962,7 +1124,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Main Content Area */}
-        <main className={`flex-1 px-4 md:px-6 ${showHeader ? 'py-1.5' : 'py-2.5 pt-3'} overflow-hidden flex flex-col gap-2 max-w-full min-h-0`}>
+        <main className="flex-1 px-4 md:px-6 py-1.5 overflow-hidden flex flex-col gap-2 max-w-full min-h-0">
           {/* Showcase Hero Stage */}
           <HeroBanner
             game={activeGame}
@@ -999,98 +1161,105 @@ export const App: React.FC = () => {
         </main>
 
         {/* Persistent Console Gamepad Footer Legend */}
-        <footer className="h-9 px-4 md:px-6 flex items-center justify-between text-xs text-white/55 bg-[#08090c]/95 border-t border-white/[0.06] shrink-0 z-20 select-none">
-          <div className="flex items-center gap-4 sm:gap-5">
-            <button
-              type="button"
-              onClick={() => activeGame && handleLaunchGame(activeGame)}
-              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
-            >
-              <ControllerBadge button="A" size="sm" />
-              <span className="font-medium text-white/85">
-                {playingGame && activeGame?.id === playingGame.id ? 'Resume' : 'Play'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (activeGame) {
-                  setSelectedGameForDetails(activeGame);
-                  setIsDetailModalOpen(true);
-                }
-              }}
-              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
-            >
-              <ControllerBadge button="X" size="sm" />
-              <span className="text-white/70">Details</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => activeGame && handleToggleFavorite(activeGame.id)}
-              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
-            >
-              <ControllerBadge button="Y" size="sm" />
-              <span className="text-white/70">Favorite</span>
-            </button>
-            <div className="hidden sm:flex items-center gap-1.5">
-              <div className="flex items-center gap-0.5">
-                <ControllerBadge button="LB" size="sm" />
-                <ControllerBadge button="RB" size="sm" />
+        {showFooter && (
+          <footer className="h-9 px-4 md:px-6 flex items-center justify-between text-xs text-white/55 bg-[#08090c]/95 border-t border-white/[0.06] shrink-0 z-20 select-none">
+            <div className="flex items-center gap-4 sm:gap-5">
+              <button
+                type="button"
+                onClick={() => activeGame && handleLaunchGame(activeGame)}
+                className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+              >
+                <ControllerBadge button="A" size="sm" />
+                <span className="font-medium text-white/85">
+                  {playingGame && activeGame?.id === playingGame.id ? 'Resume' : 'Play'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeGame) {
+                    setSelectedGameForDetails(activeGame);
+                    setIsDetailModalOpen(true);
+                  }
+                }}
+                className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+              >
+                <ControllerBadge button="X" size="sm" />
+                <span className="text-white/70">Details</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => activeGame && handleToggleFavorite(activeGame.id)}
+                className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+              >
+                <ControllerBadge button="Y" size="sm" />
+                <span className="text-white/70">Favorite</span>
+              </button>
+              <div className="hidden sm:flex items-center gap-1.5">
+                <div className="flex items-center gap-0.5">
+                  <ControllerBadge button="LB" size="sm" />
+                  <ControllerBadge button="RB" size="sm" />
+                </div>
+                <span className="text-white/65">Category</span>
               </div>
-              <span className="text-white/65">Category</span>
+              <button
+                type="button"
+                onClick={cycleSortOrder}
+                className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+              >
+                <ControllerBadge button="RS" size="sm" />
+                <span className="text-white/65">Sort</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={cycleSortOrder}
-              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
-            >
-              <ControllerBadge button="RS" size="sm" />
-              <span className="text-white/65">Sort</span>
-            </button>
-          </div>
-          <div className="flex items-center gap-4 sm:gap-5">
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playSelect();
-                const next = !showHeader;
-                handleUpdateSettings({
-                  ...settings,
-                  layout: {
-                    ...(settings.layout || { mode: 'carousel', cardSize: 'M', heroMode: 'on', columnsAuto: true, manualColumns: 5 }),
-                    showHeader: next,
-                  },
-                });
-              }}
-              className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
-                showHeader ? 'text-white/65 hover:text-white' : 'text-rose-400 hover:text-rose-300'
-              }`}
-              title={showHeader ? 'Hide top system navigation bar' : 'Show top system navigation bar'}
-            >
-              <PanelTop className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{showHeader ? 'Header on' : 'Header off'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsSettingsOpen(true)}
-              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
-            >
-              <ControllerBadge button="View" size="sm" />
-              <span className="text-white/65">Settings</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsQuickMenuOpen(true)}
-              className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
-            >
-              <ControllerBadge button="Menu" size="sm" />
-              <span className="text-white/65">Performance</span>
-            </button>
-            <div className="hidden md:flex items-center text-[11px] text-white/45 border-l border-white/[0.08] pl-4">
-              <span>{hardware?.deviceName || (hardware?.isHandheld ? 'Handheld PC' : 'Desktop PC')}</span>
+            <div className="flex items-center gap-4 sm:gap-5">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSelect();
+                  handleToggleHeader();
+                }}
+                className={`flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  showHeader ? 'text-white/65 hover:text-white' : 'text-rose-400 hover:text-rose-300'
+                }`}
+                title={showHeader ? 'Hide top system navigation bar' : 'Show top system navigation bar'}
+              >
+                <PanelTop className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{showHeader ? 'Header on' : 'Header off'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playSelect();
+                  handleToggleFooter();
+                }}
+                className="flex items-center gap-1.5 text-white/65 hover:text-white transition-colors cursor-pointer"
+                title="Hide bottom gamepad footer bar"
+              >
+                <PanelBottom className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Footer on</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSettingsOpen(true)}
+                className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+              >
+                <ControllerBadge button="View" size="sm" />
+                <span className="text-white/65">Settings</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsQuickMenuOpen(true)}
+                className="flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+              >
+                <ControllerBadge button="Menu" size="sm" />
+                <span className="text-white/65">Performance</span>
+              </button>
+              <div className="hidden md:flex items-center text-[11px] text-white/45 border-l border-white/[0.08] pl-4">
+                <span>{hardware?.deviceName || (hardware?.isHandheld ? 'Handheld PC' : 'Desktop PC')}</span>
+              </div>
             </div>
-          </div>
-        </footer>
+          </footer>
+        )}
       </div>
 
       {/* ROG Command Center Overlay (QAM) */}
