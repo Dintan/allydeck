@@ -953,8 +953,8 @@ export const App: React.FC = () => {
 
       {/* Main Interface Shell */}
       <div className="flex-1 flex flex-col justify-between overflow-hidden relative z-10 w-full h-full min-h-0">
-        {/* Top Navigation Bar or Compact Top-Center Category HUD Pill when Header is Hidden */}
-        {showHeader ? (
+        {/* Top Navigation Bar */}
+        {showHeader && (
           <TopNav
             currentFilter={currentFilter}
             onSelectFilter={(f) => {
@@ -975,8 +975,58 @@ export const App: React.FC = () => {
             onToggleHeader={handleToggleHeader}
             onToggleFooter={handleToggleFooter}
           />
-        ) : (
-          <div className="pt-2 pb-0.5 px-4 flex items-center justify-center shrink-0 z-30">
+        )}
+
+        {/* Live "Now Playing" Session Strip */}
+        {playingGame && !launchingGame && !showNowPlayingOverlay && (
+          <NowPlayingBar
+            game={playingGame}
+            startedAt={playStartedAt || Date.now()}
+            onResume={handleResumeRunningGame}
+            onStop={handleEndPlaySession}
+          />
+        )}
+
+        {/* Main Content Area */}
+        <main className={`flex-1 px-4 md:px-6 ${showHeader ? 'py-1.5' : 'pt-2.5 pb-1'} overflow-hidden flex flex-col gap-2 max-w-full min-h-0`}>
+          {/* Showcase Hero Stage */}
+          <HeroBanner
+            game={activeGame}
+            onLaunch={handleLaunchGame}
+            onOpenDetails={(g) => {
+              setSelectedGameForDetails(g);
+              setIsDetailModalOpen(true);
+            }}
+            onToggleFavorite={handleToggleFavorite}
+            heroMode={settings.layout?.heroMode}
+            playingGameId={playingGame?.id}
+            onResume={handleResumeRunningGame}
+            onStop={handleEndPlaySession}
+            sessionStartedAt={playStartedAt}
+          />
+
+          {/* Game Carousel & Grid */}
+          <GameGrid
+            games={filteredGames}
+            focusedIndex={focusedIndex}
+            onSelectIndex={setFocusedIndex}
+            onLaunchGame={handleLaunchGame}
+            onOpenDetails={(g) => {
+              setSelectedGameForDetails(g);
+              setIsDetailModalOpen(true);
+            }}
+            onToggleFavorite={handleToggleFavorite}
+            onOpenSearch={() => setIsKeyboardOpen(true)}
+            onAddGame={handlePickAndAddGame}
+            layout={settings.layout}
+            playingGameId={playingGame?.id}
+            showHeader={showHeader}
+          />
+        </main>
+
+        {/* Compact Bottom-Center Category HUD Dock when Header is Hidden */}
+        {!showHeader && (
+          <div className={`${showFooter ? 'pb-1.5 pt-0.5' : 'pb-2.5 pt-0.5'} px-4 flex items-center justify-center shrink-0 z-30`}>
             <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] max-w-[96vw] overflow-hidden">
               <button
                 type="button"
@@ -1112,53 +1162,6 @@ export const App: React.FC = () => {
             </div>
           </div>
         )}
-
-        {/* Live "Now Playing" Session Strip */}
-        {playingGame && !launchingGame && !showNowPlayingOverlay && (
-          <NowPlayingBar
-            game={playingGame}
-            startedAt={playStartedAt || Date.now()}
-            onResume={handleResumeRunningGame}
-            onStop={handleEndPlaySession}
-          />
-        )}
-
-        {/* Main Content Area */}
-        <main className="flex-1 px-4 md:px-6 py-1.5 overflow-hidden flex flex-col gap-2 max-w-full min-h-0">
-          {/* Showcase Hero Stage */}
-          <HeroBanner
-            game={activeGame}
-            onLaunch={handleLaunchGame}
-            onOpenDetails={(g) => {
-              setSelectedGameForDetails(g);
-              setIsDetailModalOpen(true);
-            }}
-            onToggleFavorite={handleToggleFavorite}
-            heroMode={settings.layout?.heroMode}
-            playingGameId={playingGame?.id}
-            onResume={handleResumeRunningGame}
-            onStop={handleEndPlaySession}
-            sessionStartedAt={playStartedAt}
-          />
-
-          {/* Game Carousel & Grid */}
-          <GameGrid
-            games={filteredGames}
-            focusedIndex={focusedIndex}
-            onSelectIndex={setFocusedIndex}
-            onLaunchGame={handleLaunchGame}
-            onOpenDetails={(g) => {
-              setSelectedGameForDetails(g);
-              setIsDetailModalOpen(true);
-            }}
-            onToggleFavorite={handleToggleFavorite}
-            onOpenSearch={() => setIsKeyboardOpen(true)}
-            onAddGame={handlePickAndAddGame}
-            layout={settings.layout}
-            playingGameId={playingGame?.id}
-            showHeader={showHeader}
-          />
-        </main>
 
         {/* Persistent Console Gamepad Footer Legend */}
         {showFooter && (
