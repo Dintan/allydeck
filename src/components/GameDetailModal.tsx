@@ -1218,11 +1218,11 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
       {/* Main Content Area */}
       <main
         ref={modalBodyRef}
-        className="flex-1 px-4 md:px-8 py-3 overflow-y-auto overflow-x-hidden scroll-smooth flex flex-col justify-start min-h-0 relative z-10"
+        className="flex-1 px-4 md:px-8 pt-3 pb-2 overflow-y-auto overflow-x-hidden scroll-smooth flex flex-col justify-start min-h-0 relative z-10"
         style={{ scrollbarWidth: 'none' }}
       >
         {activeTab === 'overview' && (
-          <div className="w-full max-w-6xl mx-auto my-auto p-5 sm:p-6 md:p-7 rounded-3xl bg-[#0c0e14]/85 backdrop-blur-2xl border border-white/[0.09] shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col md:flex-row gap-6 md:gap-8 items-start">
+          <div className="w-full max-w-6xl mx-auto p-5 sm:p-6 md:p-7 rounded-3xl bg-[#0c0e14]/85 backdrop-blur-2xl border border-white/[0.09] shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col md:flex-row gap-6 md:gap-8 items-start">
             {/* Left Column: Cover Poster & Action Controls */}
             <div className="w-[180px] sm:w-[200px] md:w-[218px] shrink-0 flex flex-col gap-2.5 mx-auto md:mx-0">
               <div
@@ -1673,9 +1673,9 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         )}
 
         {activeTab === 'covers' && (
-          <div className="w-full max-w-6xl mx-auto space-y-4">
-            {/* Sticky Controls Header */}
-            <div className="sticky top-0 z-20 bg-[#08090c]/95 backdrop-blur-xl pt-1 pb-3 border-b border-white/[0.08] space-y-3">
+          <div className="w-full max-w-6xl mx-auto p-5 sm:p-6 md:p-7 rounded-3xl bg-[#0c0e14]/85 backdrop-blur-2xl border border-white/[0.09] shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-4">
+            {/* Controls Header */}
+            <div className="pb-3 border-b border-white/[0.08] space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2 flex-1">
                   <input
@@ -2107,7 +2107,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         )}
 
         {activeTab === 'metadata' && (
-          <div className="w-full max-w-6xl mx-auto space-y-6 text-xs pb-12">
+          <div className="w-full max-w-6xl mx-auto p-5 sm:p-6 md:p-7 rounded-3xl bg-[#0c0e14]/85 backdrop-blur-2xl border border-white/[0.09] shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-6 text-xs">
             {metadataSaveMsg && (
               <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs flex items-center gap-2.5 font-medium">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -2374,7 +2374,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         )}
 
         {activeTab === 'launch' && (
-          <div className="w-full max-w-6xl mx-auto space-y-5 text-xs">
+          <div className="w-full max-w-6xl mx-auto p-5 sm:p-6 md:p-7 rounded-3xl bg-[#0c0e14]/85 backdrop-blur-2xl border border-white/[0.09] shadow-[0_24px_64px_rgba(0,0,0,0.85)] space-y-5 text-xs">
             {saveSuccessMsg && (
               <div className="p-4 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 flex items-center gap-3">
                 <Check className="w-4 h-4 text-emerald-400" />
