@@ -947,88 +947,6 @@ export const App: React.FC = () => {
 
       {/* Main Interface Shell */}
       <div className="flex-1 flex flex-col justify-between overflow-hidden relative z-10 w-full h-full min-h-0">
-        {/* Top-Left Floating System & Live Battery Pill */}
-        <div className="pt-2.5 px-4 md:px-6 flex items-center justify-between shrink-0 z-30 pointer-events-none">
-          <div className="pointer-events-auto inline-flex items-center gap-2.5 px-3 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-xs">
-            <div className="flex items-center gap-1.5 select-none">
-              <span className="live-beacon" title="System Active" />
-              <span className="font-display font-bold text-xs tracking-tight text-white">
-                AllyDeck
-              </span>
-              {hardware.deviceName?.includes('Ally') && (
-                <span className="inline-flex items-center justify-center font-bold rounded bg-rose-600/90 text-white px-1.5 py-0.5 text-[9.5px] leading-none">
-                  ROG
-                </span>
-              )}
-            </div>
-
-            {(() => {
-              const maxTemp = Math.max(hardware.cpuTempC || 0, hardware.gpuTempC || 0);
-              if (maxTemp >= 80) {
-                return (
-                  <>
-                    <div className="w-[1px] h-3.5 bg-white/[0.1]" />
-                    <div
-                      className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300"
-                      title={`System temperature: ${maxTemp}°C`}
-                    >
-                      <Flame className="w-3.5 h-3.5 text-rose-400" />
-                      <span className="text-[11px] font-mono font-semibold">{maxTemp}°C</span>
-                    </div>
-                  </>
-                );
-              }
-              return null;
-            })()}
-
-            {hardware.hasBattery !== false && (
-              <>
-                <div className="w-[1px] h-3.5 bg-white/[0.1]" />
-                <div className="flex items-center gap-2">
-                  {hardware.isCharging ? (
-                    <div className="flex items-center gap-1" title="Battery charging">
-                      <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400 font-mono font-semibold">{hardware.batteryPercent}%</span>
-                    </div>
-                  ) : hardware.batteryPercent <= 20 ? (
-                    <div
-                      className={`flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                        hardware.batteryPercent <= 10
-                          ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                          : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                      }`}
-                      title="Low battery"
-                    >
-                      <BatteryWarning className="w-3.5 h-3.5" />
-                      <span className="font-mono font-semibold text-[11px]">{hardware.batteryPercent}%</span>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1" title={`Battery: ${hardware.batteryPercent}%`}>
-                      <Battery className="w-3.5 h-3.5 text-emerald-400/85" />
-                      <span className="text-white/90 font-mono font-medium">{hardware.batteryPercent}%</span>
-                    </div>
-                  )}
-
-                  {hardware.supportsTdp !== false && hardware.isHandheld && (
-                    <span className="text-white/60 hidden sm:inline font-mono text-[11px] border-l border-white/10 pl-2">
-                      {hardware.tdpWatts}W
-                    </span>
-                  )}
-                </div>
-              </>
-            )}
-
-            {timeStr && (
-              <>
-                <div className="w-[1px] h-3.5 bg-white/[0.1] hidden sm:block" />
-                <span className="text-[11.5px] font-medium text-white/75 font-mono hidden sm:inline">
-                  {timeStr}
-                </span>
-              </>
-            )}
-          </div>
-        </div>
-
         {/* Live "Now Playing" Session Strip */}
         {playingGame && !launchingGame && !showNowPlayingOverlay && (
           <NowPlayingBar
@@ -1040,7 +958,7 @@ export const App: React.FC = () => {
         )}
 
         {/* Main Content Area */}
-        <main className="flex-1 px-4 md:px-6 pt-1.5 pb-1 overflow-hidden flex flex-col gap-2 max-w-full min-h-0">
+        <main className="flex-1 px-4 md:px-6 pt-2.5 pb-1 overflow-hidden flex flex-col gap-2 max-w-full min-h-0">
           {/* Showcase Hero Stage */}
           <HeroBanner
             game={activeGame}
@@ -1076,13 +994,75 @@ export const App: React.FC = () => {
           />
         </main>
 
-        {/* Unified Bottom Floating HUD: Center Category Dock + Bottom-Right Controller Prompt Badges */}
-        <div className="pb-2.5 pt-0.5 px-4 md:px-6 flex items-center justify-between gap-2.5 shrink-0 z-30">
-          {/* Left balancing spacer on wide screens so the category dock stays centered */}
-          <div className="hidden 2xl:block flex-1 pointer-events-none" />
+        {/* Unified Bottom Floating HUD: Left (Battery Indicator) · Center (Category Dock) · Right (Tiny Settings & Perf Pill) */}
+        <div className="relative pb-2.5 pt-0.5 px-4 md:px-6 flex items-center justify-center shrink-0 z-30">
+          {/* Bottom-Left: Live Battery & Clock Indicator Pill (No AllyDeck ROG text) */}
+          <div className="hidden sm:inline-flex absolute left-4 md:left-6 top-1/2 -translate-y-1/2 items-center gap-2 px-2.5 py-1 rounded-xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-[11px] z-10">
+            {(() => {
+              const maxTemp = Math.max(hardware.cpuTempC || 0, hardware.gpuTempC || 0);
+              if (maxTemp >= 80) {
+                return (
+                  <>
+                    <div
+                      className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-300"
+                      title={`System temperature: ${maxTemp}°C`}
+                    >
+                      <Flame className="w-3 h-3 text-rose-400" />
+                      <span className="text-[10.5px] font-mono font-semibold">{maxTemp}°C</span>
+                    </div>
+                    <div className="w-[1px] h-3 bg-white/[0.1]" />
+                  </>
+                );
+              }
+              return null;
+            })()}
 
-          {/* Bottom-Center Category HUD Dock */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] min-w-0 max-w-full overflow-hidden mx-auto 2xl:mx-0">
+            {hardware.hasBattery !== false && (
+              <div className="flex items-center gap-1.5">
+                {hardware.isCharging ? (
+                  <div className="flex items-center gap-1" title="Battery charging">
+                    <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-emerald-400 font-mono font-semibold">{hardware.batteryPercent}%</span>
+                  </div>
+                ) : hardware.batteryPercent <= 20 ? (
+                  <div
+                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                      hardware.batteryPercent <= 10
+                        ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                        : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                    }`}
+                    title="Low battery"
+                  >
+                    <BatteryWarning className="w-3.5 h-3.5" />
+                    <span className="font-mono font-semibold text-[10.5px]">{hardware.batteryPercent}%</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1" title={`Battery: ${hardware.batteryPercent}%`}>
+                    <Battery className="w-3.5 h-3.5 text-emerald-400/85" />
+                    <span className="text-white/90 font-mono font-medium">{hardware.batteryPercent}%</span>
+                  </div>
+                )}
+
+                {hardware.supportsTdp !== false && hardware.isHandheld && (
+                  <span className="text-white/60 hidden lg:inline font-mono text-[10.5px] border-l border-white/10 pl-1.5">
+                    {hardware.tdpWatts}W
+                  </span>
+                )}
+              </div>
+            )}
+
+            {timeStr && (
+              <>
+                <div className="w-[1px] h-3 bg-white/[0.1] hidden md:block" />
+                <span className="text-[11px] font-medium text-white/70 font-mono hidden md:inline">
+                  {timeStr}
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Bottom-Center: Strictly Centered Category HUD Dock (without Settings/Perf icons) */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] max-w-[92vw] overflow-hidden mx-auto">
             <button
               type="button"
               onClick={() => cycleTab('prev')}
@@ -1185,18 +1165,23 @@ export const App: React.FC = () => {
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
+          </div>
 
+          {/* Bottom-Right: Tiny Settings & Performance Icon Pill (smaller than battery indicator) */}
+          <div className="inline-flex absolute right-4 md:right-6 top-1/2 -translate-y-1/2 items-center gap-1 px-1.5 py-0.5 rounded-xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] z-10">
             <button
               type="button"
               onClick={() => {
                 soundEngine.playDrawer();
                 setIsSettingsOpen(true);
               }}
-              className="p-1 rounded-lg text-white/55 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-              title="Open Settings (View)"
+              className="p-1 rounded-lg text-white/55 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+              title="Settings (View)"
             >
-              <Settings className="w-3.5 h-3.5" />
+              <Settings className="w-3 h-3" />
             </button>
+
+            <div className="w-[1px] h-2.5 bg-white/[0.1]" />
 
             <button
               type="button"
@@ -1204,83 +1189,11 @@ export const App: React.FC = () => {
                 soundEngine.playDrawer();
                 setIsQuickMenuOpen(true);
               }}
-              className="p-1 rounded-lg text-white/55 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+              className="p-1 rounded-lg text-white/55 hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
               title="Performance & Hardware (Menu)"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-3 h-3" />
             </button>
-          </div>
-
-          {/* Bottom-Right Small Controller Prompt Badges Pill (always visible) */}
-          <div className="hidden md:flex flex-1 justify-end shrink-0">
-            <div className="inline-flex items-center gap-2.5 px-3 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-[11px] text-white/70">
-              <button
-                type="button"
-                onClick={() => activeGame && handleLaunchGame(activeGame)}
-                className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-                title="Launch selected game (A)"
-              >
-                <ControllerBadge button="A" size="sm" />
-                <span className="font-semibold text-white/90">
-                  {playingGame && activeGame?.id === playingGame.id ? 'Resume' : 'Play'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (activeGame) {
-                    setSelectedGameForDetails(activeGame);
-                    setIsDetailModalOpen(true);
-                  }
-                }}
-                className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-                title="Open Game Details (X)"
-              >
-                <ControllerBadge button="X" size="sm" />
-                <span>Details</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => activeGame && handleToggleFavorite(activeGame.id)}
-                className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-                title="Toggle Favorite (Y)"
-              >
-                <ControllerBadge button="Y" size="sm" />
-                <span>Fav</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={cycleSortOrder}
-                className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-                title="Cycle Sort Order (Right Stick)"
-              >
-                <ControllerBadge button="RS" size="sm" />
-                <span>{SORT_LABELS[sortOrder] || 'Sort'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(true)}
-                className="hidden lg:flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-                title="Settings (View)"
-              >
-                <ControllerBadge button="View" size="sm" />
-                <span>Settings</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsQuickMenuOpen(true)}
-                className="hidden xl:flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-                title="Performance Drawer (Menu)"
-              >
-                <ControllerBadge button="Menu" size="sm" />
-                <span>Perf</span>
-              </button>
-            </div>
           </div>
         </div>
       </div>

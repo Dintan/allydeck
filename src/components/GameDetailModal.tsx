@@ -1139,94 +1139,29 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         </div>
       )}
 
-      {/* Floating Console Top HUD: Left (Back + Live Battery + Clock) · Center (LB/RB Tabs) · Right (Close X Pill) */}
-      <div className="pt-2.5 px-4 md:px-6 flex items-center justify-between gap-2.5 shrink-0 z-30">
-        {/* Top-Left: Back Button + Live Working Battery + Clock */}
-        <div className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-xs shrink-0">
+      {/* Floating Console Top HUD: Strictly Centered Overview/Tabs Dock with Aligned Back (Left) & Close (Right) Pills */}
+      <div className="pt-2.5 px-4 md:px-6 grid grid-cols-[1fr_auto_1fr] items-center gap-2.5 shrink-0 z-30">
+        {/* Top-Left: Back Pill */}
+        <div className="justify-self-start">
           <button
             type="button"
             onClick={() => {
               soundEngine.playBack();
               onClose();
             }}
-            className="flex items-center gap-1.5 px-2 py-0.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-white/85 hover:text-white transition-all cursor-pointer"
+            className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-xl bg-[#0c0e14]/90 hover:bg-[#141824] backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-xs font-medium text-white/85 hover:text-white active:scale-95 transition-all cursor-pointer"
             title="Back to Library (B button)"
           >
             <ControllerBadge button="B" size="sm" />
             <span>Back</span>
           </button>
-
-          {(() => {
-            const maxTemp = Math.max(hardware?.cpuTempC || 0, hardware?.gpuTempC || 0);
-            if (maxTemp >= 80) {
-              return (
-                <>
-                  <div className="w-[1px] h-3.5 bg-white/[0.1]" />
-                  <div
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300"
-                    title={`System temperature: ${maxTemp}°C`}
-                  >
-                    <Flame className="w-3.5 h-3.5 text-rose-400" />
-                    <span className="text-[11px] font-mono font-semibold">{maxTemp}°C</span>
-                  </div>
-                </>
-              );
-            }
-            return null;
-          })()}
-
-          {hardware?.hasBattery !== false && (
-            <>
-              <div className="w-[1px] h-3.5 bg-white/[0.1]" />
-              <div className="flex items-center gap-2">
-                {hardware?.isCharging ? (
-                  <div className="flex items-center gap-1" title="Battery charging">
-                    <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-emerald-400 font-mono font-semibold">{hardware?.batteryPercent ?? 100}%</span>
-                  </div>
-                ) : (hardware?.batteryPercent ?? 100) <= 20 ? (
-                  <div
-                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded border ${
-                      (hardware?.batteryPercent ?? 100) <= 10
-                        ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-                        : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                    }`}
-                    title="Low battery"
-                  >
-                    <BatteryWarning className="w-3.5 h-3.5" />
-                    <span className="font-mono font-semibold text-[11px]">{hardware?.batteryPercent ?? 100}%</span>
-                  </div>
-                ) : (
-                  <div className="flex items-center gap-1" title={`Battery: ${hardware?.batteryPercent ?? 100}%`}>
-                    <Battery className="w-3.5 h-3.5 text-emerald-400/85" />
-                    <span className="text-white/90 font-mono font-medium">{hardware?.batteryPercent ?? 100}%</span>
-                  </div>
-                )}
-
-                {hardware?.supportsTdp !== false && hardware?.isHandheld && (
-                  <span className="text-white/60 hidden lg:inline font-mono text-[11px] border-l border-white/10 pl-2">
-                    {hardware?.tdpWatts}W
-                  </span>
-                )}
-              </div>
-            </>
-          )}
-
-          {timeStr && (
-            <>
-              <div className="w-[1px] h-3.5 bg-white/[0.1] hidden sm:block" />
-              <span className="text-[11.5px] font-medium text-white/75 font-mono hidden sm:inline pr-1">
-                {timeStr}
-              </span>
-            </>
-          )}
         </div>
 
-        {/* Top-Center: Floating Tab Navigation Dock */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] min-w-0 overflow-hidden">
+        {/* Top-Center: Dead-Center Floating Tab Navigation Dock */}
+        <div className="justify-self-center inline-flex h-8 items-center gap-1.5 px-2.5 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] min-w-0 max-w-full overflow-hidden">
           <ControllerBadge button="LB" size="sm" className="hidden sm:inline-flex shrink-0 opacity-70" />
 
-          <nav className="flex items-center gap-1 overflow-x-auto py-0.5" style={{ scrollbarWidth: 'none' }}>
+          <nav className="flex items-center gap-0.5 overflow-x-auto py-0.5" style={{ scrollbarWidth: 'none' }}>
             {([
               { id: 'overview', label: 'Overview', icon: Layers },
               { id: 'covers', label: 'Artwork & Covers', icon: Image },
@@ -1243,7 +1178,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                     soundEngine.playNavMove();
                     setActiveTab(tab.id);
                   }}
-                  className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                  className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-xl text-[11.5px] whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                     isActive
                       ? 'text-white font-semibold bg-white/[0.1] border border-white/[0.14] shadow-sm'
                       : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04] border border-transparent'
@@ -1252,7 +1187,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                   {isActive ? (
                     <span className="w-1.5 h-3 rounded-full bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.85)] shrink-0" />
                   ) : (
-                    <Icon className="w-3.5 h-3.5 opacity-70" />
+                    <Icon className="w-3 h-3 opacity-70" />
                   )}
                   <span>{tab.label}</span>
                 </button>
@@ -1264,18 +1199,20 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         </div>
 
         {/* Top-Right: Matching Floating Close Pill */}
-        <button
-          type="button"
-          onClick={() => {
-            soundEngine.playBack();
-            onClose();
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#0c0e14]/90 hover:bg-[#141824] backdrop-blur-xl border border-white/[0.1] hover:border-rose-500/40 text-xs font-medium text-white/75 hover:text-white shadow-[0_8px_24px_rgba(0,0,0,0.85)] active:scale-95 transition-all cursor-pointer shrink-0"
-          title="Close Details (Esc / B)"
-        >
-          <X className="w-3.5 h-3.5 text-rose-400" />
-          <span className="hidden sm:inline">Close</span>
-        </button>
+        <div className="justify-self-end">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playBack();
+              onClose();
+            }}
+            className="inline-flex h-8 items-center gap-1.5 px-2.5 rounded-xl bg-[#0c0e14]/90 hover:bg-[#141824] backdrop-blur-xl border border-white/[0.1] hover:border-rose-500/40 text-xs font-medium text-white/80 hover:text-white shadow-[0_8px_24px_rgba(0,0,0,0.85)] active:scale-95 transition-all cursor-pointer"
+            title="Close Details (Esc / B)"
+          >
+            <X className="w-3.5 h-3.5 text-rose-400" />
+            <span className="hidden sm:inline">Close</span>
+          </button>
+        </div>
       </div>
 
       {/* Main Content Area */}
@@ -2555,9 +2492,75 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         </div>
       )}
 
-      {/* Bottom-Right Floating Controller Prompt Badges Pill */}
-      <div className="pb-2.5 pt-0.5 px-4 md:px-6 flex items-center justify-end shrink-0 z-30 pointer-events-none">
-        <div className="pointer-events-auto inline-flex items-center gap-3 px-3 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-[11px] text-white/70 select-none">
+      {/* Bottom Floating HUD: Left (Battery Indicator) · Right (Tiny Prompt Pill) */}
+      <div className="pb-2.5 pt-0.5 px-4 md:px-6 flex items-center justify-between shrink-0 z-30 pointer-events-none">
+        {/* Bottom-Left: Live Battery & Clock Indicator Pill */}
+        <div className="pointer-events-auto inline-flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-[11px]">
+          {(() => {
+            const maxTemp = Math.max(hardware?.cpuTempC || 0, hardware?.gpuTempC || 0);
+            if (maxTemp >= 80) {
+              return (
+                <>
+                  <div
+                    className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-rose-300"
+                    title={`System temperature: ${maxTemp}°C`}
+                  >
+                    <Flame className="w-3 h-3 text-rose-400" />
+                    <span className="text-[10.5px] font-mono font-semibold">{maxTemp}°C</span>
+                  </div>
+                  <div className="w-[1px] h-3 bg-white/[0.1]" />
+                </>
+              );
+            }
+            return null;
+          })()}
+
+          {hardware?.hasBattery !== false && (
+            <div className="flex items-center gap-1.5">
+              {hardware?.isCharging ? (
+                <div className="flex items-center gap-1" title="Battery charging">
+                  <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-emerald-400 font-mono font-semibold">{hardware?.batteryPercent ?? 100}%</span>
+                </div>
+              ) : (hardware?.batteryPercent ?? 100) <= 20 ? (
+                <div
+                  className={`flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                    (hardware?.batteryPercent ?? 100) <= 10
+                      ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                      : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                  }`}
+                  title="Low battery"
+                >
+                  <BatteryWarning className="w-3.5 h-3.5" />
+                  <span className="font-mono font-semibold text-[10.5px]">{hardware?.batteryPercent ?? 100}%</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1" title={`Battery: ${hardware?.batteryPercent ?? 100}%`}>
+                  <Battery className="w-3.5 h-3.5 text-emerald-400/85" />
+                  <span className="text-white/90 font-mono font-medium">{hardware?.batteryPercent ?? 100}%</span>
+                </div>
+              )}
+
+              {hardware?.supportsTdp !== false && hardware?.isHandheld && (
+                <span className="text-white/60 hidden lg:inline font-mono text-[10.5px] border-l border-white/10 pl-1.5">
+                  {hardware?.tdpWatts}W
+                </span>
+              )}
+            </div>
+          )}
+
+          {timeStr && (
+            <>
+              <div className="w-[1px] h-3 bg-white/[0.1] hidden sm:block" />
+              <span className="text-[11px] font-medium text-white/70 font-mono hidden sm:inline">
+                {timeStr}
+              </span>
+            </>
+          )}
+        </div>
+
+        {/* Bottom-Right: Compact Mini Controller Prompt Pill */}
+        <div className="pointer-events-auto inline-flex items-center gap-2 px-2 py-0.5 rounded-xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-[10px] text-white/65 select-none">
           <button
             type="button"
             onClick={() => {
@@ -2571,47 +2574,23 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
             className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
           >
             <ControllerBadge button="A" size="sm" />
-            <span className="font-semibold text-white/90">
+            <span className="font-medium text-white/85">
               {activeTab === 'covers' ? 'Apply' : activeTab === 'launch' ? 'Save' : 'Play'}
             </span>
           </button>
 
-          {activeTab === 'covers' ? (
-            <>
-              <div className="flex items-center gap-1">
-                <ControllerBadge button="LT" size="sm" />
-                <ControllerBadge button="RT" size="sm" />
-                <span>Type</span>
-              </div>
-              <div className="flex items-center gap-1">
-                <ControllerBadge button="X" size="sm" />
-                <span>Cycle</span>
-              </div>
-            </>
-          ) : (
-            <>
-              {activeTab === 'overview' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playSelect();
-                    fetchCovers(game.title, game);
-                  }}
-                  className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-                >
-                  <ControllerBadge button="X" size="sm" />
-                  <span>Sync</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onToggleFavorite(game.id)}
-                className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
-              >
-                <ControllerBadge button="Y" size="sm" />
-                <span>Fav</span>
-              </button>
-            </>
+          {activeTab === 'overview' && (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playSelect();
+                fetchCovers(game.title, game);
+              }}
+              className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+            >
+              <ControllerBadge button="X" size="sm" />
+              <span>Sync</span>
+            </button>
           )}
 
           <button
@@ -2625,12 +2604,6 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
             <ControllerBadge button="B" size="sm" />
             <span>Back</span>
           </button>
-
-          <div className="hidden sm:flex items-center gap-1 border-l border-white/[0.1] pl-2.5 text-white/55">
-            <ControllerBadge button="LB" size="sm" />
-            <ControllerBadge button="RB" size="sm" />
-            <span>Tab</span>
-          </div>
         </div>
       </div>
     </div>
