@@ -1218,7 +1218,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
       {/* Main Content Area */}
       <main
         ref={modalBodyRef}
-        className="flex-1 px-4 md:px-8 pt-3 pb-2 overflow-y-auto overflow-x-hidden scroll-smooth flex flex-col justify-start min-h-0 relative z-10"
+        className="flex-1 px-4 md:px-8 pt-8 sm:pt-10 md:pt-12 pb-4 overflow-y-auto overflow-x-hidden scroll-smooth flex flex-col justify-start min-h-0 relative z-10"
         style={{ scrollbarWidth: 'none' }}
       >
         {activeTab === 'overview' && (
