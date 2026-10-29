@@ -2,7 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Game, HardwareState, MetadataSettings } from '../types';
 import { 
   X, Heart, Image, Check, RefreshCw, Terminal, EyeOff, Trash2,
-  Battery, BatteryCharging, Star, Layers, Link as LinkIcon, FileText, Save, CheckCircle2, Clock,
+  Battery, BatteryCharging, BatteryWarning, Flame, Play,
+  Star, Layers, Link as LinkIcon, FileText, Save, CheckCircle2, Clock,
   Search, Calendar, Tag, Upload
 } from 'lucide-react';
 import { ControllerBadge } from './ControllerBadge';
@@ -1119,136 +1120,174 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#08090c] text-white select-none overflow-hidden animate-launch-fade">
-      {/* Dynamic Ambient Hero Art Stage Background */}
+      {/* Subtle Ambient Grid & Cinematic Hero Stage Bleed */}
+      <div className="bg-grid fixed inset-0 pointer-events-none" />
       {game && (game.heroUrl || game.coverUrl) && (
         <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">
+          {/* Crisp Top Hero Stage Banner */}
           <div
-            className="absolute inset-0 bg-cover bg-center opacity-25 filter blur-2xl scale-105"
-            style={{ backgroundImage: `url(${game.heroUrl || game.coverUrl})` }}
+            className="absolute inset-x-0 top-0 h-[58%] bg-cover bg-center opacity-45 transition-all duration-700"
+            style={{ backgroundImage: `url("${game.heroUrl || game.coverUrl}")` }}
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#08090c] via-[#08090c]/85 to-[#08090c]/65" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#08090c]/95 via-[#08090c]/75 to-transparent w-3/4" />
+          {/* Ambient Soft Color Wash */}
+          <div
+            className="absolute inset-0 bg-cover bg-center opacity-20 filter blur-3xl scale-110"
+            style={{ backgroundImage: `url("${game.heroUrl || game.coverUrl}")` }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#08090c] via-[#08090c]/80 to-[#08090c]/30" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[#08090c]/90 via-[#08090c]/55 to-[#08090c]/85" />
         </div>
       )}
 
-      {/* Top Navigation Header */}
-      <header className="h-[52px] px-4 md:px-6 flex items-center justify-between gap-3 z-30 bg-[#08090c]/95 backdrop-blur-2xl border-b border-white/[0.06] shrink-0 w-full max-w-full overflow-hidden">
-        <div className="flex items-center gap-3 flex-1 min-w-0 overflow-hidden">
+      {/* Floating Console Top HUD: Left (Back + Live Battery + Clock) · Center (LB/RB Tabs) · Right (Close X Pill) */}
+      <div className="pt-2.5 px-4 md:px-6 flex items-center justify-between gap-2.5 shrink-0 z-30">
+        {/* Top-Left: Back Button + Live Working Battery + Clock */}
+        <div className="inline-flex items-center gap-2.5 px-2.5 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-xs shrink-0">
           <button
+            type="button"
             onClick={() => {
               soundEngine.playBack();
               onClose();
             }}
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-white/80 hover:text-white transition-all cursor-pointer shrink-0"
+            className="flex items-center gap-1.5 px-2 py-0.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] text-xs font-medium text-white/85 hover:text-white transition-all cursor-pointer"
             title="Back to Library (B button)"
           >
             <ControllerBadge button="B" size="sm" />
             <span>Back</span>
           </button>
 
-          <span className="font-display font-semibold text-sm text-white/90 truncate max-w-[160px] sm:max-w-xs shrink-0 hidden sm:inline">
-            {game.title}
-          </span>
+          {(() => {
+            const maxTemp = Math.max(hardware?.cpuTempC || 0, hardware?.gpuTempC || 0);
+            if (maxTemp >= 80) {
+              return (
+                <>
+                  <div className="w-[1px] h-3.5 bg-white/[0.1]" />
+                  <div
+                    className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300"
+                    title={`System temperature: ${maxTemp}°C`}
+                  >
+                    <Flame className="w-3.5 h-3.5 text-rose-400" />
+                    <span className="text-[11px] font-mono font-semibold">{maxTemp}°C</span>
+                  </div>
+                </>
+              );
+            }
+            return null;
+          })()}
 
-          <div className="w-[1px] h-4 bg-white/[0.08] shrink-0 hidden sm:block mx-1" />
-
-          {/* Category Tabs */}
-          <div className="flex items-center gap-2 flex-1 min-w-0">
-            <ControllerBadge button="LB" size="sm" className="hidden sm:inline-flex shrink-0 opacity-50" />
-
-            <nav className="flex items-center gap-1.5 flex-1 min-w-0 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
-              <button
-                onClick={() => setActiveTab('overview')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer ${
-                  activeTab === 'overview'
-                    ? 'text-white font-semibold bg-white/[0.08]'
-                    : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04]'
-                }`}
-              >
-                <Layers className="w-3.5 h-3.5" />
-                <span>Overview</span>
-              </button>
-              <button
-                onClick={() => setActiveTab('covers')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer ${
-                  activeTab === 'covers'
-                    ? 'text-white font-semibold bg-white/[0.08]'
-                    : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04]'
-                }`}
-              >
-                <Image className="w-3.5 h-3.5" />
-                <span>Artwork & Covers</span>
-              </button>
-              <button
-                onClick={() => setActiveTab('metadata')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer ${
-                  activeTab === 'metadata'
-                    ? 'text-white font-semibold bg-white/[0.08]'
-                    : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04]'
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5" />
-                <span>Metadata</span>
-              </button>
-              <button
-                onClick={() => setActiveTab('launch')}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[13px] whitespace-nowrap transition-all cursor-pointer ${
-                  activeTab === 'launch'
-                    ? 'text-white font-semibold bg-white/[0.08]'
-                    : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04]'
-                }`}
-              >
-                <Terminal className="w-3.5 h-3.5" />
-                <span>Launch Target</span>
-              </button>
-            </nav>
-
-            <ControllerBadge button="RB" size="sm" className="hidden sm:inline-flex shrink-0 opacity-50" />
-          </div>
-        </div>
-
-        {/* Right: Telemetry & Close */}
-        <div className="flex items-center gap-3 shrink-0 text-xs">
           {hardware?.hasBattery !== false && (
-            <div className="flex items-center gap-1.5 font-mono font-medium text-white/80">
-              {hardware?.isCharging ? (
-                <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
-              ) : (
-                <Battery className="w-3.5 h-3.5 text-white/50" />
-              )}
-              <span>{hardware?.batteryPercent ?? 100}%</span>
-            </div>
+            <>
+              <div className="w-[1px] h-3.5 bg-white/[0.1]" />
+              <div className="flex items-center gap-2">
+                {hardware?.isCharging ? (
+                  <div className="flex items-center gap-1" title="Battery charging">
+                    <BatteryCharging className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-emerald-400 font-mono font-semibold">{hardware?.batteryPercent ?? 100}%</span>
+                  </div>
+                ) : (hardware?.batteryPercent ?? 100) <= 20 ? (
+                  <div
+                    className={`flex items-center gap-1 px-1.5 py-0.5 rounded border ${
+                      (hardware?.batteryPercent ?? 100) <= 10
+                        ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                        : 'bg-amber-500/15 border-amber-500/40 text-amber-300'
+                    }`}
+                    title="Low battery"
+                  >
+                    <BatteryWarning className="w-3.5 h-3.5" />
+                    <span className="font-mono font-semibold text-[11px]">{hardware?.batteryPercent ?? 100}%</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-1" title={`Battery: ${hardware?.batteryPercent ?? 100}%`}>
+                    <Battery className="w-3.5 h-3.5 text-emerald-400/85" />
+                    <span className="text-white/90 font-mono font-medium">{hardware?.batteryPercent ?? 100}%</span>
+                  </div>
+                )}
+
+                {hardware?.supportsTdp !== false && hardware?.isHandheld && (
+                  <span className="text-white/60 hidden lg:inline font-mono text-[11px] border-l border-white/10 pl-2">
+                    {hardware?.tdpWatts}W
+                  </span>
+                )}
+              </div>
+            </>
           )}
 
-          <div className="w-[1px] h-4 bg-white/[0.08] hidden sm:block" />
-
-          <div className="text-xs font-medium text-white/75 font-mono hidden sm:block">
-            {timeStr}
-          </div>
-
-          <button
-            onClick={() => {
-              soundEngine.playBack();
-              onClose();
-            }}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-white/55 hover:text-white hover:bg-white/[0.08] active:scale-95 transition-all cursor-pointer"
-            title="Close (Esc)"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {timeStr && (
+            <>
+              <div className="w-[1px] h-3.5 bg-white/[0.1] hidden sm:block" />
+              <span className="text-[11.5px] font-medium text-white/75 font-mono hidden sm:inline pr-1">
+                {timeStr}
+              </span>
+            </>
+          )}
         </div>
-      </header>
+
+        {/* Top-Center: Floating Tab Navigation Dock */}
+        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] min-w-0 overflow-hidden">
+          <ControllerBadge button="LB" size="sm" className="hidden sm:inline-flex shrink-0 opacity-70" />
+
+          <nav className="flex items-center gap-1 overflow-x-auto py-0.5" style={{ scrollbarWidth: 'none' }}>
+            {([
+              { id: 'overview', label: 'Overview', icon: Layers },
+              { id: 'covers', label: 'Artwork & Covers', icon: Image },
+              { id: 'metadata', label: 'Metadata', icon: FileText },
+              { id: 'launch', label: 'Launch Target', icon: Terminal },
+            ] as const).map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playNavMove();
+                    setActiveTab(tab.id);
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                    isActive
+                      ? 'text-white font-semibold bg-white/[0.1] border border-white/[0.14] shadow-sm'
+                      : 'text-white/50 font-medium hover:text-white/85 hover:bg-white/[0.04] border border-transparent'
+                  }`}
+                >
+                  {isActive ? (
+                    <span className="w-1.5 h-3 rounded-full bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.85)] shrink-0" />
+                  ) : (
+                    <Icon className="w-3.5 h-3.5 opacity-70" />
+                  )}
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <ControllerBadge button="RB" size="sm" className="hidden sm:inline-flex shrink-0 opacity-70" />
+        </div>
+
+        {/* Top-Right: Matching Floating Close Pill */}
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playBack();
+            onClose();
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-[#0c0e14]/90 hover:bg-[#141824] backdrop-blur-xl border border-white/[0.1] hover:border-rose-500/40 text-xs font-medium text-white/75 hover:text-white shadow-[0_8px_24px_rgba(0,0,0,0.85)] active:scale-95 transition-all cursor-pointer shrink-0"
+          title="Close Details (Esc / B)"
+        >
+          <X className="w-3.5 h-3.5 text-rose-400" />
+          <span className="hidden sm:inline">Close</span>
+        </button>
+      </div>
 
       {/* Main Content Area */}
       <main
         ref={modalBodyRef}
-        className="flex-1 px-4 md:px-8 py-5 overflow-y-auto overflow-x-hidden scroll-smooth flex flex-col justify-start min-h-0 relative z-10"
+        className="flex-1 px-4 md:px-8 py-3 overflow-y-auto overflow-x-hidden scroll-smooth flex flex-col justify-start min-h-0 relative z-10"
         style={{ scrollbarWidth: 'none' }}
       >
         {activeTab === 'overview' && (
-          <div className="w-full max-w-6xl mx-auto flex flex-col md:flex-row gap-6 md:gap-8 items-start my-auto">
+          <div className="w-full max-w-6xl mx-auto my-auto p-5 sm:p-6 md:p-7 rounded-3xl bg-[#0c0e14]/85 backdrop-blur-2xl border border-white/[0.09] shadow-[0_24px_64px_rgba(0,0,0,0.85)] flex flex-col md:flex-row gap-6 md:gap-8 items-start">
             {/* Left Column: Cover Poster & Action Controls */}
-            <div className="w-[180px] sm:w-[200px] md:w-[215px] shrink-0 flex flex-col gap-3 mx-auto md:mx-0">
+            <div className="w-[180px] sm:w-[200px] md:w-[218px] shrink-0 flex flex-col gap-2.5 mx-auto md:mx-0">
               <div
                 onClick={() => {
                   soundEngine.playSelect();
@@ -1256,7 +1295,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                   setActiveTab('covers');
                 }}
                 title="Click to customize cover art"
-                className={`w-full ${cardShape === 'square' ? 'aspect-square' : 'aspect-[2/3]'} rounded-xl overflow-hidden border border-white/[0.1] shadow-2xl bg-[#0c0e14] relative group cursor-pointer`}
+                className={`w-full ${cardShape === 'square' ? 'aspect-square' : 'aspect-[2/3]'} rounded-2xl overflow-hidden border border-white/[0.12] shadow-[0_14px_34px_rgba(0,0,0,0.85)] bg-[#08090c] relative group cursor-pointer`}
               >
                 {(cardShape === 'square' ? (game.squareCoverUrl || game.coverUrl) : game.coverUrl) ? (
                   <img
@@ -1270,40 +1309,12 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                     No cover art
                   </div>
                 )}
-              </div>
-
-              {/* Dual Artwork Status Badges */}
-              <div className="flex items-center justify-between text-[11px] px-1 text-white/50">
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playSelect();
-                    setArtworkSubTab('covers');
-                    setActiveTab('covers');
-                  }}
-                  className="flex items-center gap-1 font-mono hover:text-white transition-colors cursor-pointer"
-                  title="Edit Vertical (2:3) Cover"
-                >
-                  <span>2:3 Cover:</span>
-                  <span className={game.coverUrl ? 'text-emerald-400 font-semibold' : 'text-white/30'}>
-                    {game.coverUrl ? 'Set' : 'None'}
+                <div className="absolute inset-x-0 bottom-0 p-2 bg-gradient-to-t from-black/85 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                  <span className="text-[10.5px] font-medium text-white/90 flex items-center gap-1">
+                    <Image className="w-3 h-3 text-rose-400" />
+                    Customize Art
                   </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playSelect();
-                    setArtworkSubTab('squareCovers');
-                    setActiveTab('covers');
-                  }}
-                  className="flex items-center gap-1 font-mono hover:text-white transition-colors cursor-pointer"
-                  title="Edit Xbox Square (1:1) Cover"
-                >
-                  <span>Xbox 1:1:</span>
-                  <span className={game.squareCoverUrl ? 'text-emerald-400 font-semibold' : 'text-white/30'}>
-                    {game.squareCoverUrl ? 'Set' : 'None'}
-                  </span>
-                </button>
+                </div>
               </div>
 
               {/* Primary Play Action Button */}
@@ -1318,6 +1329,8 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                     : 'hover:scale-[1.01] active:scale-95'
                 }`}
               >
+                <ControllerBadge button="A" size="sm" />
+                <Play className="w-3.5 h-3.5 fill-current" />
                 <span className="font-semibold">Play game</span>
               </button>
 
@@ -1325,21 +1338,21 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
               <div className="grid grid-cols-4 gap-1.5 w-full">
                 <button
                   onClick={() => onToggleFavorite(game.id)}
-                  className={`h-8 rounded-lg flex items-center justify-center border transition-all cursor-pointer ${
+                  className={`h-9 rounded-xl flex items-center justify-center border transition-all cursor-pointer ${
                     overviewFocusIdx === 1 ? 'ring-2 ring-white' : ''
                   } ${
                     game.isFavorite
                       ? 'bg-rose-500/20 border-rose-500/40 text-rose-400'
                       : 'bg-white/[0.04] border-white/[0.08] text-white/65 hover:text-white hover:bg-white/[0.08]'
                   }`}
-                  title="Favorite"
+                  title="Favorite (Y)"
                 >
                   <Heart className={`w-3.5 h-3.5 ${game.isFavorite ? 'fill-rose-500 text-rose-500' : ''}`} />
                 </button>
 
                 <button
                   onClick={() => setActiveTab('covers')}
-                  className={`h-8 rounded-lg flex items-center justify-center bg-white/[0.04] border border-white/[0.08] text-white/70 hover:text-white hover:bg-white/[0.08] transition-all cursor-pointer ${
+                  className={`h-9 rounded-xl flex items-center justify-center bg-white/[0.04] border border-white/[0.08] text-white/70 hover:text-white hover:bg-white/[0.08] transition-all cursor-pointer ${
                     overviewFocusIdx === 2 ? 'ring-2 ring-white' : ''
                   }`}
                   title="Change Artwork & Covers"
@@ -1353,17 +1366,17 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                     fetchCovers(game.title, game);
                   }}
                   disabled={isLoadingCovers}
-                  className={`h-8 rounded-lg flex items-center justify-center bg-white/[0.04] border border-white/[0.08] text-white/70 hover:text-white hover:bg-white/[0.08] transition-all cursor-pointer ${
+                  className={`h-9 rounded-xl flex items-center justify-center bg-white/[0.04] border border-white/[0.08] text-white/70 hover:text-white hover:bg-white/[0.08] transition-all cursor-pointer ${
                     overviewFocusIdx === 3 ? 'ring-2 ring-white' : ''
                   }`}
-                  title="Sync metadata & artwork"
+                  title="Sync metadata & artwork (X)"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCovers ? 'animate-spin text-amber-400' : ''}`} />
                 </button>
 
                 <button
                   onClick={() => requestHideConfirm(game)}
-                  className={`h-8 rounded-lg flex items-center justify-center border border-rose-500/25 text-rose-400 hover:bg-rose-500/15 transition-all cursor-pointer ${
+                  className={`h-9 rounded-xl flex items-center justify-center border border-rose-500/25 bg-rose-500/[0.06] text-rose-400 hover:bg-rose-500/15 transition-all cursor-pointer ${
                     overviewFocusIdx === 4 ? 'ring-2 ring-rose-500' : ''
                   }`}
                   title={game.source === 'sideload' || game.id.startsWith('manual_') ? 'Remove from library' : 'Hide from library'}
@@ -1376,8 +1389,43 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                 </button>
               </div>
 
+              {/* Compact Dual Artwork Slot Pill */}
+              <div className="flex items-center justify-between text-[10.5px] px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/[0.06] text-white/50">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    setArtworkSubTab('covers');
+                    setActiveTab('covers');
+                  }}
+                  className="flex items-center gap-1 font-mono hover:text-white transition-colors cursor-pointer"
+                  title="Edit Vertical (2:3) Cover"
+                >
+                  <span>2:3:</span>
+                  <span className={game.coverUrl ? 'text-emerald-400 font-semibold' : 'text-white/30'}>
+                    {game.coverUrl ? 'Set' : 'None'}
+                  </span>
+                </button>
+                <div className="w-[1px] h-3 bg-white/[0.08]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    setArtworkSubTab('squareCovers');
+                    setActiveTab('covers');
+                  }}
+                  className="flex items-center gap-1 font-mono hover:text-white transition-colors cursor-pointer"
+                  title="Edit Xbox Square (1:1) Cover"
+                >
+                  <span>1:1:</span>
+                  <span className={game.squareCoverUrl ? 'text-emerald-400 font-semibold' : 'text-white/30'}>
+                    {game.squareCoverUrl ? 'Set' : 'None'}
+                  </span>
+                </button>
+              </div>
+
               {statusMsg && (
-                <div className="w-full text-[11px] text-white/75 bg-white/[0.04] border border-white/[0.08] rounded-lg px-2.5 py-1.5 flex items-center gap-2">
+                <div className="w-full text-[11px] text-white/75 bg-white/[0.04] border border-white/[0.08] rounded-xl px-2.5 py-1.5 flex items-center gap-2">
                   {isLoadingCovers ? (
                     <RefreshCw className="w-3 h-3 text-amber-400 animate-spin shrink-0" />
                   ) : (
@@ -1389,7 +1437,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
             </div>
 
             {/* Right Column: Game Details & Attribution */}
-            <div className="flex-1 min-w-0 flex flex-col justify-between py-1 gap-5 self-stretch">
+            <div className="flex-1 min-w-0 flex flex-col justify-between gap-4 self-stretch">
               <div className="space-y-3">
                 {/* Game Logo or Title */}
                 <div className="flex items-center min-h-[40px]">
@@ -1398,7 +1446,7 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                       key={game.logoUrl}
                       src={game.logoUrl}
                       alt={game.title}
-                      className="max-h-12 md:max-h-14 max-w-[280px] sm:max-w-md object-contain drop-shadow"
+                      className="max-h-12 md:max-h-14 max-w-[280px] sm:max-w-md object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.85)]"
                       onError={(e) => {
                         (e.currentTarget as HTMLImageElement).style.display = 'none';
                       }}
@@ -1411,15 +1459,17 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                 </div>
 
                 {/* Metadata Badges */}
-                <div className="flex flex-wrap items-center gap-2 text-xs text-white/70">
-                  <span className="px-2.5 py-0.5 rounded-md bg-white/[0.08] text-white font-medium">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-white/75">
+                  <span className="px-2.5 py-1 rounded-xl bg-white/[0.08] border border-white/[0.1] text-white font-semibold flex items-center gap-1.5">
+                    <span className="w-1.5 h-3 rounded-full bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.85)]" />
                     {sourceLabels[game.source] || game.source}
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.07] font-mono">
+                  <span className="px-2.5 py-1 rounded-xl bg-black/45 border border-white/[0.08] font-mono flex items-center gap-1.5">
+                    <Clock className="w-3 h-3 text-white/50" />
                     {timeFormatted}
                   </span>
                   {game.rating ? (
-                    <div className="flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/25 text-amber-300 font-mono">
+                    <div className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 font-mono">
                       <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                       <span className="font-semibold">{game.rating}%</span>
                       {game.ratingDesc && <span className="text-white/55 text-[11px] font-sans ml-0.5">({game.ratingDesc})</span>}
@@ -1428,238 +1478,253 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                 </div>
 
                 {/* Synopsis */}
-                <p className="text-xs sm:text-[13.5px] text-white/80 leading-relaxed max-w-3xl pt-1">
+                <p className="text-xs sm:text-[13.5px] text-white/80 leading-relaxed max-w-3xl pt-0.5">
                   {summaryText}
                 </p>
               </div>
 
-                {/* HowLongToBeat Module with Search & Pair Controls */}
-                <div className="p-3.5 rounded-xl bg-gradient-to-r from-sky-950/40 via-[#0d1527]/50 to-slate-900/40 border border-sky-500/20 space-y-3 shadow-md">
-                  <div className="flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5 text-sky-300 font-semibold tracking-tight min-w-0">
-                      <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                      <span>HowLongToBeat</span>
-                      {game.hltb?.gameName && (
-                        <span className="text-[11px] text-white/45 font-normal truncate max-w-[200px]">
-                          · {game.hltb.gameName}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={() => {
-                          const nextState = !showHltbSearch;
-                          setShowHltbSearch(nextState);
-                          if (nextState && hltbCandidates.length === 0) {
-                            handleSearchHltb(hltbSearchQuery || game.title);
-                          }
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-200 text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
-                        title="Search HowLongToBeat for custom title"
-                      >
-                        <Search className="w-3 h-3 text-sky-300" />
-                        <span>{showHltbSearch ? 'Hide search' : (game.hltb ? 'Change / Search' : 'Search HLTB')}</span>
-                      </button>
-
-                      {game.hltb && (
-                        <button
-                          onClick={handleClearHltb}
-                          className="h-6 w-6 rounded-lg bg-white/[0.04] hover:bg-rose-500/20 border border-white/[0.08] hover:border-rose-500/30 text-white/50 hover:text-rose-300 flex items-center justify-center transition-all cursor-pointer"
-                          title="Remove HowLongToBeat pairing"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      )}
-                    </div>
+              {/* HowLongToBeat Module — Unified Obsidian Glass Palette */}
+              <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-3 shadow-inner">
+                <div className="flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2 text-white font-semibold tracking-tight min-w-0">
+                    <span className="w-1.5 h-3.5 rounded-full bg-rose-600 shadow-[0_0_8px_rgba(225,29,72,0.85)] shrink-0" />
+                    <Clock className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <span>HowLongToBeat</span>
+                    {game.hltb?.gameName && (
+                      <span className="text-[11px] text-white/45 font-normal truncate max-w-[220px]">
+                        · {game.hltb.gameName}
+                      </span>
+                    )}
                   </div>
 
-                  {/* Search Drawer */}
-                  {showHltbSearch && (
-                    <div className="pt-1 pb-1 space-y-2 border-t border-sky-500/20">
-                      <div className="flex items-center gap-2">
-                        <div className="relative flex-1">
-                          <Search className="w-3.5 h-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2" />
-                          <input
-                            type="text"
-                            value={hltbSearchQuery}
-                            onChange={(e) => setHltbSearchQuery(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') handleSearchHltb();
-                            }}
-                            placeholder="Game title, HLTB URL, or ID (e.g. 70093)..."
-                            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-black/60 border border-white/10 text-xs text-white placeholder-white/35 focus:outline-none focus:border-sky-500/50"
-                          />
-                        </div>
-                        <button
-                          onClick={() => handleSearchHltb()}
-                          disabled={isSearchingHltb}
-                          className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                        >
-                          {isSearchingHltb ? (
-                            <RefreshCw className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Search className="w-3 h-3" />
-                          )}
-                          <span>Search</span>
-                        </button>
-                      </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={() => {
+                        const nextState = !showHltbSearch;
+                        setShowHltbSearch(nextState);
+                        if (nextState && hltbCandidates.length === 0) {
+                          handleSearchHltb(hltbSearchQuery || game.title);
+                        }
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white/85 hover:text-white text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer"
+                      title="Search HowLongToBeat for custom title"
+                    >
+                      <Search className="w-3 h-3 text-rose-400" />
+                      <span>{showHltbSearch ? 'Hide search' : (game.hltb ? 'Change / Search' : 'Search HLTB')}</span>
+                    </button>
 
-                      {/* Candidate Results */}
-                      {hltbCandidates.length > 0 && (
-                        <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1" style={{ scrollbarWidth: 'thin' }}>
-                          {hltbCandidates.map((cand) => {
-                            const isCurrentMatch = game.hltb?.hltbId === cand.hltbId;
-                            return (
-                              <div
-                                key={cand.hltbId || cand.gameName}
-                                className={`p-2 rounded-lg border flex items-center justify-between gap-3 text-xs transition-all ${
-                                  isCurrentMatch
-                                    ? 'bg-sky-500/20 border-sky-500/40 text-white'
-                                    : 'bg-black/40 border-white/[0.06] text-white/80 hover:bg-white/[0.04]'
-                                }`}
-                              >
-                                <div className="min-w-0 flex-1">
-                                  <div className="font-semibold truncate text-white">
-                                    {cand.gameName}
-                                  </div>
-                                  <div className="flex items-center gap-2 font-mono text-[11px] text-white/60 mt-0.5">
-                                    <span>Main: <strong className="text-white">{cand.main}h</strong></span>
-                                    <span>·</span>
-                                    <span>Extra: <strong className="text-sky-300">{cand.extra}h</strong></span>
-                                    <span>·</span>
-                                    <span>100%: <strong className="text-amber-300">{cand.completionist}h</strong></span>
-                                  </div>
-                                </div>
-
-                                <button
-                                  onClick={() => handleSelectHltb(cand)}
-                                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer shrink-0 flex items-center gap-1 ${
-                                    isCurrentMatch
-                                      ? 'bg-sky-500 text-white shadow-sm'
-                                      : 'bg-white/[0.08] hover:bg-sky-600 text-white/90 hover:text-white'
-                                  }`}
-                                >
-                                  {isCurrentMatch ? (
-                                    <>
-                                      <Check className="w-3 h-3" />
-                                      <span>Active</span>
-                                    </>
-                                  ) : (
-                                    <span>Apply</span>
-                                  )}
-                                </button>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {hltbStatusMsg && (
-                    <div className="text-[11.5px] text-sky-200/90 bg-sky-500/10 border border-sky-500/20 rounded-lg px-2.5 py-1.5 flex items-center gap-2">
-                      <Check className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                      <span className="truncate">{hltbStatusMsg}</span>
-                    </div>
-                  )}
-
-                  {/* 3-Column Stats Card */}
-                  {game.hltb && (game.hltb.main > 0 || game.hltb.extra > 0 || game.hltb.completionist > 0) ? (
-                    <div className="grid grid-cols-3 gap-2.5 text-center font-mono pt-0.5">
-                      <div className="p-2.5 rounded-lg bg-black/45 border border-white/[0.06]">
-                        <span className="text-[11px] text-white/55 block font-sans font-medium">Main Story</span>
-                        <span className="text-sm sm:text-base font-bold text-white block mt-0.5">
-                          {game.hltb.main > 0 ? `${game.hltb.main} Hours` : '--'}
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-black/45 border border-white/[0.06]">
-                        <span className="text-[11px] text-sky-300/75 block font-sans font-medium">Main + Extra</span>
-                        <span className="text-sm sm:text-base font-bold text-sky-300 block mt-0.5">
-                          {game.hltb.extra > 0 ? `${game.hltb.extra} Hours` : '--'}
-                        </span>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-black/45 border border-white/[0.06]">
-                        <span className="text-[11px] text-amber-300/75 block font-sans font-medium">100% Complete</span>
-                        <span className="text-sm sm:text-base font-bold text-amber-300 block mt-0.5">
-                          {game.hltb.completionist > 0 ? `${game.hltb.completionist} Hours` : '--'}
-                        </span>
-                      </div>
-                    </div>
-                  ) : !showHltbSearch ? (
-                    <div className="text-center py-2 text-white/45 text-xs">
-                      No completion times linked.{' '}
+                    {game.hltb && (
                       <button
-                        onClick={() => {
-                          setShowHltbSearch(true);
-                          handleSearchHltb(game.title);
-                        }}
-                        className="text-sky-400 hover:text-sky-300 underline font-medium cursor-pointer"
+                        onClick={handleClearHltb}
+                        className="h-6 w-6 rounded-xl bg-white/[0.04] hover:bg-rose-500/20 border border-white/[0.08] hover:border-rose-500/30 text-white/50 hover:text-rose-300 flex items-center justify-center transition-all cursor-pointer"
+                        title="Remove HowLongToBeat pairing"
                       >
-                        Search HowLongToBeat
+                        <X className="w-3 h-3" />
                       </button>
-                    </div>
-                  ) : null}
+                    )}
+                  </div>
                 </div>
 
-              {/* Technical Specifications & Attribution */}
-              <div className="border-t border-white/[0.08] pt-4 space-y-3">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                    <span className="text-[11px] text-white/45 block">Developer</span>
-                    <span className="text-white/95 font-medium text-xs mt-1 block truncate" title={game.developer}>
+                {/* Search Drawer */}
+                {showHltbSearch && (
+                  <div className="pt-2 pb-1 space-y-2 border-t border-white/[0.08]">
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <Search className="w-3.5 h-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={hltbSearchQuery}
+                          onChange={(e) => setHltbSearchQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSearchHltb();
+                          }}
+                          placeholder="Game title, HLTB URL, or ID (e.g. 70093)..."
+                          className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-black/60 border border-white/10 text-xs text-white placeholder-white/35 focus:outline-none focus:border-rose-500/50"
+                        />
+                      </div>
+                      <button
+                        onClick={() => handleSearchHltb()}
+                        disabled={isSearchingHltb}
+                        className="px-3.5 py-1.5 rounded-xl console-btn-primary disabled:opacity-50 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                      >
+                        {isSearchingHltb ? (
+                          <RefreshCw className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Search className="w-3 h-3" />
+                        )}
+                        <span>Search</span>
+                      </button>
+                    </div>
+
+                    {/* Candidate Results */}
+                    {hltbCandidates.length > 0 && (
+                      <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1" style={{ scrollbarWidth: 'thin' }}>
+                        {hltbCandidates.map((cand) => {
+                          const isCurrentMatch = game.hltb?.hltbId === cand.hltbId;
+                          return (
+                            <div
+                              key={cand.hltbId || cand.gameName}
+                              className={`p-2 rounded-xl border flex items-center justify-between gap-3 text-xs transition-all ${
+                                isCurrentMatch
+                                  ? 'bg-rose-500/15 border-rose-500/40 text-white'
+                                  : 'bg-black/45 border-white/[0.07] text-white/80 hover:bg-white/[0.04]'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="font-semibold truncate text-white">
+                                  {cand.gameName}
+                                </div>
+                                <div className="flex items-center gap-2 font-mono text-[11px] text-white/60 mt-0.5">
+                                  <span>Main: <strong className="text-white">{cand.main}h</strong></span>
+                                  <span>·</span>
+                                  <span>Extra: <strong className="text-sky-300">{cand.extra}h</strong></span>
+                                  <span>·</span>
+                                  <span>100%: <strong className="text-amber-300">{cand.completionist}h</strong></span>
+                                </div>
+                              </div>
+
+                              <button
+                                onClick={() => handleSelectHltb(cand)}
+                                className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer shrink-0 flex items-center gap-1 ${
+                                  isCurrentMatch
+                                    ? 'bg-rose-600 text-white shadow-sm'
+                                    : 'bg-white/[0.08] hover:bg-rose-600 text-white/90 hover:text-white'
+                                }`}
+                              >
+                                {isCurrentMatch ? (
+                                  <>
+                                    <Check className="w-3 h-3" />
+                                    <span>Active</span>
+                                  </>
+                                ) : (
+                                  <span>Apply</span>
+                                )}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {hltbStatusMsg && (
+                  <div className="text-[11.5px] text-emerald-200/90 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-1.5 flex items-center gap-2">
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span className="truncate">{hltbStatusMsg}</span>
+                  </div>
+                )}
+
+                {/* 3-Column Completion Pills */}
+                {game.hltb && (game.hltb.main > 0 || game.hltb.extra > 0 || game.hltb.completionist > 0) ? (
+                  <div className="grid grid-cols-3 gap-2.5 text-center font-mono pt-0.5">
+                    <div className="p-2.5 rounded-xl bg-black/50 border border-white/[0.07] border-t-2 border-t-rose-500/70">
+                      <span className="text-[11px] text-white/55 block font-sans font-medium">Main Story</span>
+                      <span className="text-sm sm:text-base font-bold text-white block mt-0.5">
+                        {game.hltb.main > 0 ? `${game.hltb.main} Hours` : '--'}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-black/50 border border-white/[0.07] border-t-2 border-t-sky-500/70">
+                      <span className="text-[11px] text-sky-300/75 block font-sans font-medium">Main + Extra</span>
+                      <span className="text-sm sm:text-base font-bold text-sky-300 block mt-0.5">
+                        {game.hltb.extra > 0 ? `${game.hltb.extra} Hours` : '--'}
+                      </span>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-black/50 border border-white/[0.07] border-t-2 border-t-amber-500/70">
+                      <span className="text-[11px] text-amber-300/75 block font-sans font-medium">100% Complete</span>
+                      <span className="text-sm sm:text-base font-bold text-amber-300 block mt-0.5">
+                        {game.hltb.completionist > 0 ? `${game.hltb.completionist} Hours` : '--'}
+                      </span>
+                    </div>
+                  </div>
+                ) : !showHltbSearch ? (
+                  <div className="text-center py-1.5 text-white/45 text-xs">
+                    No completion times linked.{' '}
+                    <button
+                      onClick={() => {
+                        setShowHltbSearch(true);
+                        handleSearchHltb(game.title);
+                      }}
+                      className="text-rose-400 hover:text-rose-300 underline font-medium cursor-pointer"
+                    >
+                      Search HowLongToBeat
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Unified Technical Spec Strip & Quick Action Rows */}
+              <div className="space-y-2.5">
+                <div className="rounded-2xl bg-white/[0.025] border border-white/[0.07] grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/[0.06] overflow-hidden text-xs">
+                  <div className="p-3">
+                    <span className="text-[10.5px] uppercase tracking-wider text-white/40 block">Developer</span>
+                    <span className="text-white/95 font-medium text-xs mt-0.5 block truncate" title={game.developer}>
                       {game.developer || (isLoadingCovers ? 'Fetching...' : 'Not specified')}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                    <span className="text-[11px] text-white/45 block">Publisher</span>
-                    <span className="text-white/95 font-medium text-xs mt-1 block truncate" title={game.publisher || game.developer}>
+                  <div className="p-3">
+                    <span className="text-[10.5px] uppercase tracking-wider text-white/40 block">Publisher</span>
+                    <span className="text-white/95 font-medium text-xs mt-0.5 block truncate" title={game.publisher || game.developer}>
                       {game.publisher || game.developer || (isLoadingCovers ? 'Fetching...' : 'Not specified')}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                    <span className="text-[11px] text-white/45 block">Release date</span>
-                    <span className="text-white/95 font-mono font-medium text-xs mt-1 block">
+                  <div className="p-3">
+                    <span className="text-[10.5px] uppercase tracking-wider text-white/40 block">Release Date</span>
+                    <span className="text-white/95 font-mono font-medium text-xs mt-0.5 block">
                       {game.releaseDate || (isLoadingCovers ? 'Fetching...' : 'Not specified')}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-                    <span className="text-[11px] text-white/45 block">Genres</span>
-                    <span className="text-white/95 font-medium text-xs mt-1 block truncate" title={game.genres?.join(', ')}>
+                  <div className="p-3">
+                    <span className="text-[10.5px] uppercase tracking-wider text-white/40 block">Genres</span>
+                    <span className="text-white/95 font-medium text-xs mt-0.5 block truncate" title={game.genres?.join(', ')}>
                       {game.genres && game.genres.length > 0 ? game.genres.join(', ') : 'Game'}
                     </span>
                   </div>
                 </div>
 
                 {/* Quick Links */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between gap-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div
+                    onClick={() => setActiveTab('launch')}
+                    className="px-3.5 py-2.5 rounded-2xl bg-white/[0.025] hover:bg-white/[0.05] border border-white/[0.07] hover:border-white/[0.14] flex items-center justify-between gap-3 text-xs transition-all cursor-pointer"
+                  >
                     <div className="min-w-0">
-                      <span className="text-white/40 text-[11px] block">Launch target</span>
-                      <span className="truncate text-white/75 font-mono text-[11px] block mt-0.5" title={game.executablePath || game.launchUri}>
+                      <span className="text-white/40 text-[10.5px] uppercase tracking-wider block">Launch target</span>
+                      <span className="truncate text-white/80 font-mono text-[11px] block mt-0.5" title={game.executablePath || game.launchUri}>
                         {game.executablePath || game.launchUri || 'System protocol'}
                       </span>
                     </div>
                     <button
-                      onClick={() => setActiveTab('launch')}
-                      className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-white/85 transition-colors shrink-0 cursor-pointer"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveTab('launch');
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-xs font-medium text-white/90 transition-colors shrink-0 cursor-pointer"
                     >
                       Configure
                     </button>
                   </div>
 
-                  <div className="px-3.5 py-2.5 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-between gap-3 text-xs">
+                  <div
+                    onClick={() => setActiveTab('metadata')}
+                    className="px-3.5 py-2.5 rounded-2xl bg-white/[0.025] hover:bg-white/[0.05] border border-white/[0.07] hover:border-white/[0.14] flex items-center justify-between gap-3 text-xs transition-all cursor-pointer"
+                  >
                     <div className="min-w-0">
-                      <span className="text-white/40 text-[11px] block">Store metadata</span>
-                      <span className="truncate text-white/75 text-[11px] block mt-0.5">
+                      <span className="text-white/40 text-[10.5px] uppercase tracking-wider block">Store metadata</span>
+                      <span className="truncate text-white/80 text-[11px] block mt-0.5">
                         {metadataCandidates.length > 0
                           ? `${metadataCandidates.length} store profile${metadataCandidates.length > 1 ? 's' : ''} matched`
                           : 'Edit details or match store profile'}
                       </span>
                     </div>
                     <button
-                      onClick={() => setActiveTab('metadata')}
-                      className="px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-xs font-medium text-white/85 transition-colors shrink-0 cursor-pointer"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveTab('metadata');
+                      }}
+                      className="px-2.5 py-1 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-xs font-medium text-white/90 transition-colors shrink-0 cursor-pointer"
                     >
                       Edit metadata
                     </button>
@@ -2490,55 +2555,84 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
         </div>
       )}
 
-      {/* Persistent Console Footer Legend */}
-      <footer className="h-9 px-4 md:px-6 flex items-center justify-between text-xs text-white/50 bg-[#08090c]/95 border-t border-white/[0.06] shrink-0 z-30 select-none">
-        <div className="flex items-center gap-5">
-          <div className="flex items-center gap-1.5">
+      {/* Bottom-Right Floating Controller Prompt Badges Pill */}
+      <div className="pb-2.5 pt-0.5 px-4 md:px-6 flex items-center justify-end shrink-0 z-30 pointer-events-none">
+        <div className="pointer-events-auto inline-flex items-center gap-3 px-3 py-1 rounded-2xl bg-[#0c0e14]/90 backdrop-blur-xl border border-white/[0.1] shadow-[0_8px_24px_rgba(0,0,0,0.85)] text-[11px] text-white/70 select-none">
+          <button
+            type="button"
+            onClick={() => {
+              if (activeTab === 'launch') {
+                handleSaveLaunchTarget();
+              } else if (activeTab === 'overview') {
+                soundEngine.playSelect();
+                onLaunch(game);
+              }
+            }}
+            className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+          >
             <ControllerBadge button="A" size="sm" />
-            <span className="font-medium text-white/85">
-              {activeTab === 'covers' ? 'Apply artwork' : activeTab === 'launch' ? 'Save target' : 'Play'}
+            <span className="font-semibold text-white/90">
+              {activeTab === 'covers' ? 'Apply' : activeTab === 'launch' ? 'Save' : 'Play'}
             </span>
-          </div>
+          </button>
+
           {activeTab === 'covers' ? (
             <>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <ControllerBadge button="LT" size="sm" />
                 <ControllerBadge button="RT" size="sm" />
-                <span className="text-white/70">Artwork type</span>
+                <span>Type</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1">
                 <ControllerBadge button="X" size="sm" />
-                <span className="text-white/70">Cycle</span>
+                <span>Cycle</span>
               </div>
             </>
           ) : (
             <>
               {activeTab === 'overview' && (
-                <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    fetchCovers(game.title, game);
+                  }}
+                  className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+                >
                   <ControllerBadge button="X" size="sm" />
-                  <span className="text-white/70">Sync metadata</span>
-                </div>
+                  <span>Sync</span>
+                </button>
               )}
-              <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onToggleFavorite(game.id)}
+                className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+              >
                 <ControllerBadge button="Y" size="sm" />
-                <span className="text-white/70">Favorite</span>
-              </div>
+                <span>Fav</span>
+              </button>
             </>
           )}
-          <div className="flex items-center gap-1.5">
-            <ControllerBadge button="B" size="sm" />
-            <span className="text-white/70">Back</span>
-          </div>
-        </div>
 
-        <div className="flex items-center gap-4 text-white/45">
-          <div className="hidden md:flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playBack();
+              onClose();
+            }}
+            className="flex items-center gap-1 hover:text-white transition-colors cursor-pointer"
+          >
+            <ControllerBadge button="B" size="sm" />
+            <span>Back</span>
+          </button>
+
+          <div className="hidden sm:flex items-center gap-1 border-l border-white/[0.1] pl-2.5 text-white/55">
             <ControllerBadge button="LB" size="sm" />
             <ControllerBadge button="RB" size="sm" />
-            <span>Switch tab</span>
+            <span>Tab</span>
           </div>
         </div>
-      </footer>
+      </div>
     </div>
   );
 };
