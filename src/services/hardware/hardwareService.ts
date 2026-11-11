@@ -25,14 +25,8 @@ export class HardwareService {
   private lastNotifiedState: HardwareState | null = null;
 
   constructor() {
-    // Synchronize initial saved TDP with backend daemon on startup
-    if (this.state.tdpWatts) {
-      fetch('/api/hardware/tdp', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ profile: this.state.tdpProfile, watts: this.state.tdpWatts }),
-      }).catch(() => {});
-    }
+    // Do not overwrite active Armoury Crate / firmware TDP or fan curves on startup;
+    // only apply TDP when the user explicitly selects a profile or wattage.
     this.pollRealHardwareTelemetry();
   }
 

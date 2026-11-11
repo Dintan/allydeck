@@ -574,39 +574,14 @@ function Apply-TdpLimits([int]$w, [string]$prof) {
         return
     }
 
-    # 1. Terminate conflicting ASUS background services that hijack game window focus
-    if ($manufacturer -like "*ASUS*" -or $deviceName -eq "ROG Ally") {
-        try {
-            Get-Process -Name "AsusOptimization", "ArmouryCrateControlInterface" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        } catch {}
-    }
-
-    # 2. Clamp wattage between min and max
+    # 1. Clamp wattage between min and max
     $w = [math]::Max($minTdp, [math]::Min($maxTdp, $w))
 
-    # 3. Select Asus Operating Mode (0x00120075) & Fan Profile if on ASUS
-    [uint32]$asusMode = 0
-    [uint32]$fanMode = 0
-    if ($prof -eq "silent" -or $w -le 11) {
-        $asusMode = 2 # Silent Base (10W)
-        $fanMode = 2
-    } elseif ($prof -eq "turbo" -or $prof -eq "ultra" -or $w -ge 18) {
-        $asusMode = 1 # Turbo Base (25W-35W on ROG Ally)
-        $fanMode = 1  # High Cooling Fan Profile
-    } else {
-        $asusMode = 0 # Performance Base (15W)
-        $fanMode = 0
-    }
-
     if ($manufacturer -like "*ASUS*" -or $deviceName -eq "ROG Ally") {
-        # 4. Apply Firmware Operating Mode & Fan Curves
-        [void](Set-AsusDev 0x00120075 $asusMode)
-        [void](Set-AsusDev 0x00120076 $fanMode)
-        [void](Set-AsusDev 0x00110019 $fanMode)
-        [void](Set-AsusDev 0x00110022 $fanMode)
-        [void](Set-AsusDev 0x00110023 $fanMode)
-
-        # 5. Lock SPL, sPPT, fPPT directly to target wattage so it DOES NOT boost uncontrollably
+        # 2. Lock SPL, sPPT, fPPT directly to target wattage WITHOUT touching
+        #    0x00120075 (Operating Mode) or 0x00110022/0x00110023 (16-byte Fan Curve tables)
+        #    and WITHOUT killing AsusOptimization / ArmouryCrateControlInterface, so the
+        #    user's Armoury Crate custom fan curve remains 100% active and intact.
         [uint32]$spl = [uint32]$w
         [uint32]$sppt = [uint32]($w + 2)
         [uint32]$fppt = [uint32]($w + 3)
@@ -618,10 +593,10 @@ function Apply-TdpLimits([int]$w, [string]$prof) {
         [void](Set-AsusDev 0x001200B1 $fppt)  # Total System Package PPT Limit
     }
 
-    # 6. Apply Win32 Kernel Power Scheme
+    # 3. Apply Win32 Kernel Power Scheme
     [FastPower]::ApplyPowerProfile($w)
 
-    # 7. Direct AMD SMU injection with 3600s STAPM lock (RyzenAdj fallback if present)
+    # 4. Direct AMD SMU injection with 3600s STAPM lock (RyzenAdj fallback if present)
     if ($isAmdCpu) {
         $ryzenCandidates = @(
             "C:\Program Files\RyzenAdj\ryzenadj.exe",
@@ -641,13 +616,7 @@ function Apply-TdpLimits([int]$w, [string]$prof) {
     }
 
     $global:targetTdpWatts = $w
-    $global:targetTdpMode = $asusMode
     $global:lastTdpApplyTime = [Environment]::TickCount
-}
-
-# Only apply TDP limits on launch IF hardware supports it
-if ($supportsTdp) {
-    Apply-TdpLimits 15 "performance"
 }
 
 [Console]::Out.WriteLine("WORKER_READY")
