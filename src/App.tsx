@@ -4,7 +4,7 @@ import { LibraryManager } from './services/scanners/libraryManager';
 import { HardwareService } from './services/hardware/hardwareService';
 import { FseService } from './services/hardware/fseService';
 import { ProcessWatchdog } from './services/processWatchdog';
-import { resumeLauncher, sleep, suspendLauncher } from './services/hardware/launcherShell';
+import { resumeLauncher, sleep, suspendLauncher, focusGameProcess, killGameProcess } from './services/hardware/launcherShell';
 import { soundEngine } from './services/sound/soundEngine';
 import { useGamepadNav } from './hooks/useGamepadNav';
 import { isAppInputActive } from './hooks/inputGate';
@@ -314,6 +314,24 @@ export const App: React.FC = () => {
     soundEngine.setVolume(hardware.volume);
   }, [settings.soundEnabled, hardware.volume]);
 
+  // ROG Ally Physical Hardware Button Hook (Hold AC / Mode+AC = Home, Mode+CC = QAM)
+  useEffect(() => {
+    return hardwareService.onAllyButton((btn) => {
+      soundEngine.playDrawer();
+      if (btn === 'QAM') {
+        setIsQuickMenuOpen((prev) => !prev);
+      } else if (btn === 'HOME') {
+        if (processWatchdog.isPlaying()) {
+          setShowNowPlayingOverlay(true);
+        } else {
+          setIsQuickMenuOpen(false);
+          setIsSettingsOpen(false);
+          setIsDetailModalOpen(false);
+        }
+      }
+    });
+  }, []);
+
   // Initial Drive Fetch & Real Scan
   // ref-guard: avoids double full-drive scans under React 18/19 StrictMode dev remounting
   const scanInitRef = useRef(false);
@@ -597,7 +615,11 @@ export const App: React.FC = () => {
   }, [activeGame]);
 
   // Actions
-  const handleEndPlaySession = useCallback(() => {
+  const handleEndPlaySession = useCallback(async () => {
+    const activeSession = processWatchdog.getSession();
+    if (activeSession) {
+      await killGameProcess(activeSession.pid, activeSession.installDir);
+    }
     processWatchdog.endSession();
     setPlayingGame(null);
     setPlayStartedAt(0);
@@ -608,9 +630,12 @@ export const App: React.FC = () => {
 
   const handleResumeRunningGame = useCallback(async () => {
     setShowNowPlayingOverlay(false);
+    const activeSession = processWatchdog.getSession();
     if (settings.fse.suspendLauncherOnGame) {
       launcherSuspendedRef.current = true;
-      await suspendLauncher();
+      await suspendLauncher(activeSession?.pid, activeSession?.installDir);
+    } else {
+      await focusGameProcess(activeSession?.pid, activeSession?.installDir);
     }
   }, [settings.fse.suspendLauncherOnGame]);
 
@@ -640,7 +665,7 @@ export const App: React.FC = () => {
 
     const run = async () => {
       setLaunchStatusText('Preparing…');
-      await sleep(1200);
+      await sleep(700);
       if (cancelled) return;
 
       setLaunchStatusText('Starting game…');
@@ -669,15 +694,21 @@ export const App: React.FC = () => {
       setPlayStartedAt(session?.startedAt ?? Date.now());
       setShowNowPlayingOverlay(true);
 
-      setLaunchStatusText('Opening game…');
-      await sleep(900);
+      setLaunchStatusText('Opening game window…');
+      // Keep LaunchOverlay up until the game window is visible on screen (or up to ~2.4s)
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (cancelled) return;
+        const focused = await focusGameProcess(result.pid, game.installDir);
+        if (focused) break;
+        await sleep(600);
+      }
       if (cancelled) return;
 
       if (shouldSuspend) {
         setLaunchStatusText('Handing off…');
         launcherSuspendedRef.current = true;
-        await suspendLauncher();
-        await sleep(250);
+        await suspendLauncher(result.pid, game.installDir);
+        await sleep(200);
       }
 
       if (!cancelled) {
@@ -1210,6 +1241,8 @@ export const App: React.FC = () => {
         onSetBrightness={(b) => hardwareService.setBrightness(b)}
         onToggleFullscreen={handleToggleFullscreen}
         isFullscreen={isFullscreen}
+        onSwitchToDesktop={() => hardwareService.switchToDesktop()}
+        onSystemPower={(act) => hardwareService.systemPower(act)}
       />
 
       {/* Game Detail & SteamGridDB Cover Picker Modal */}
@@ -1237,6 +1270,10 @@ export const App: React.FC = () => {
         onAddManualGame={handlePickAndAddGame}
         isScanning={isScanning}
         scanStatus={scanStatus}
+        hardware={hardware}
+        onSetFseMode={(enable) => hardwareService.setFseMode(enable)}
+        onRegisterFseHome={(act) => hardwareService.registerFseHome(act)}
+        onSystemPower={(act) => hardwareService.systemPower(act)}
       />
 
       {/* On-Screen Gamepad Search Keyboard */}

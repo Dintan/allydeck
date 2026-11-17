@@ -19,6 +19,8 @@ export class HardwareService {
   };
 
   private listeners: ((state: HardwareState) => void)[] = [];
+  private allyButtonListeners: ((button: 'HOME' | 'QAM') => void)[] = [];
+  private lastAllyButtonTs: number = Date.now();
   private debounceVolumeTimer?: any;
   private debounceBrightnessTimer?: any;
   private lastUserInteractTime: number = 0;
@@ -78,6 +80,11 @@ export class HardwareService {
           if (t.hasBattery !== undefined) this.state.hasBattery = t.hasBattery;
           if (t.isElevated !== undefined) this.state.isElevated = t.isElevated;
           if (t.acpiActive !== undefined) this.state.acpiActive = t.acpiActive;
+          if (t.fseSupported !== undefined) this.state.fseSupported = t.fseSupported;
+          if (t.fseActive !== undefined) this.state.fseActive = t.fseActive;
+          if (t.fseHomeRegistered !== undefined) this.state.fseHomeRegistered = t.fseHomeRegistered;
+          if (t.fseStartupEnabled !== undefined) this.state.fseStartupEnabled = t.fseStartupEnabled;
+          if (t.fseCurrentHomeApp !== undefined) this.state.fseCurrentHomeApp = t.fseCurrentHomeApp;
           this.state.batteryPercent = t.batteryPercent ?? this.state.batteryPercent;
           this.state.isCharging = t.isCharging ?? this.state.isCharging;
           this.state.chargeRateWatts = t.chargeRateWatts ?? this.state.chargeRateWatts;
@@ -205,13 +212,71 @@ export class HardwareService {
   }
 
   public switchToDesktop(): void {
+    this.state.fseActive = false;
+    this.notify();
     fetch('/api/hardware/desktop', { method: 'POST' }).catch(() => {});
+  }
+
+  public async setFseMode(enable: boolean): Promise<void> {
+    this.state.fseActive = enable;
+    this.notify();
+    await fetch('/api/system/fse-mode', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enable }),
+    }).catch(() => {});
+    setTimeout(() => this.fetchLiveTelemetry(), 800);
+  }
+
+  public async registerFseHome(action: 'register' | 'unregister'): Promise<{ success: boolean; error?: string }> {
+    try {
+      const res = await fetch('/api/system/fse-register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json();
+      await this.fetchLiveTelemetry();
+      return { success: Boolean(data?.success), error: data?.error };
+    } catch (e: any) {
+      return { success: false, error: e.message };
+    }
+  }
+
+  public systemPower(action: 'sleep' | 'restart' | 'shutdown'): void {
+    fetch('/api/system/power', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action }),
+    }).catch(() => {});
+  }
+
+  public onAllyButton(cb: (button: 'HOME' | 'QAM') => void): () => void {
+    this.allyButtonListeners.push(cb);
+    return () => {
+      this.allyButtonListeners = this.allyButtonListeners.filter(l => l !== cb);
+    };
+  }
+
+  private async pollAllyButtons(): Promise<void> {
+    try {
+      const res = await fetch(`/api/hardware/ally-button?since=${this.lastAllyButtonTs}`);
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.event && data.event.timestamp > this.lastAllyButtonTs) {
+          this.lastAllyButtonTs = data.event.timestamp;
+          const btn = data.event.button as 'HOME' | 'QAM';
+          this.allyButtonListeners.forEach(cb => cb(btn));
+        }
+      }
+    } catch {}
   }
 
   private pollRealHardwareTelemetry(): void {
     this.fetchLiveTelemetry();
     setInterval(() => {
       this.fetchLiveTelemetry();
-    }, 3000);
+      this.pollAllyButtons();
+    }, 2000);
   }
 }

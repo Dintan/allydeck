@@ -81,6 +81,11 @@ export interface HardwareState {
   fanSpeedRpm: number;
   isElevated?: boolean;
   acpiActive?: boolean;
+  fseSupported?: boolean;
+  fseActive?: boolean;
+  fseHomeRegistered?: boolean;
+  fseStartupEnabled?: boolean;
+  fseCurrentHomeApp?: string;
 }
 
 export interface FseSettings {

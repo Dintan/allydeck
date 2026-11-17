@@ -585,12 +585,111 @@ export function nativeScannerPlugin(): Plugin {
           try {
             const u = new URL(req.url || '', 'http://127.0.0.1');
             const dir = u.searchParams.get('path') || '';
+            let active = await hardwareDaemon.isDirectoryActive(dir);
+            if (!active) active = isDirectoryProcessActive(dir);
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ success: true, active: isDirectoryProcessActive(dir), path: dir }));
+            res.end(JSON.stringify({ success: true, active, path: dir }));
           } catch (err: any) {
             res.statusCode = 500;
             res.end(JSON.stringify({ success: false, error: err.message }));
           }
+          return;
+        }
+
+        // 9d. Focus or kill game process
+        if (url === '/api/process/focus' && req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => body += chunk);
+          req.on('end', async () => {
+            try {
+              const { pid, installDir } = body ? JSON.parse(body) : {};
+              const focused = await hardwareDaemon.focusGame(Number(pid || 0), String(installDir || ''));
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, focused }));
+            } catch (e: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: e.message }));
+            }
+          });
+          return;
+        }
+
+        if (url === '/api/process/kill' && req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => body += chunk);
+          req.on('end', async () => {
+            try {
+              const { pid, installDir } = body ? JSON.parse(body) : {};
+              const killed = await hardwareDaemon.killGame(Number(pid || 0), String(installDir || ''));
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, killed }));
+            } catch (e: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: e.message }));
+            }
+          });
+          return;
+        }
+
+        if (url === '/api/system/fse-mode' && req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => body += chunk);
+          req.on('end', () => {
+            try {
+              const { enable } = body ? JSON.parse(body) : {};
+              hardwareDaemon.setFse(Boolean(enable));
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true, fseActive: Boolean(enable) }));
+            } catch (e: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: e.message }));
+            }
+          });
+          return;
+        }
+
+        if (url === '/api/system/fse-register' && req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => body += chunk);
+          req.on('end', async () => {
+            try {
+              const { action } = body ? JSON.parse(body) : {};
+              const act = action === 'unregister' ? 'unregister' : 'register';
+              const result = await hardwareDaemon.manageFseHome(act);
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify(result));
+            } catch (e: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: e.message }));
+            }
+          });
+          return;
+        }
+
+        if (url === '/api/system/power' && req.method === 'POST') {
+          let body = '';
+          req.on('data', chunk => body += chunk);
+          req.on('end', () => {
+            try {
+              const { action } = body ? JSON.parse(body) : {};
+              if (action === 'sleep' || action === 'restart' || action === 'shutdown') {
+                hardwareDaemon.systemPower(action);
+              }
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true }));
+            } catch (e: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: e.message }));
+            }
+          });
+          return;
+        }
+
+        if (url.startsWith('/api/hardware/ally-button') && req.method === 'GET') {
+          const u = new URL(req.url || '', 'http://127.0.0.1');
+          const since = Number(u.searchParams.get('since') || 0);
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: true, event: hardwareDaemon.consumeAllyButtonEvent(since) }));
           return;
         }
 

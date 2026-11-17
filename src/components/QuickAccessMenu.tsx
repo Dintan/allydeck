@@ -20,6 +20,8 @@ interface QuickAccessMenuProps {
   onSetBrightness: (bright: number) => void;
   onToggleFullscreen: () => void;
   isFullscreen: boolean;
+  onSwitchToDesktop?: () => void;
+  onSystemPower?: (action: 'sleep' | 'restart' | 'shutdown') => void;
 }
 
 export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
@@ -33,6 +35,8 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
   onSetBrightness,
   onToggleFullscreen,
   isFullscreen,
+  onSwitchToDesktop,
+  onSystemPower,
 }) => {
   const supportsTdp = hardware.supportsTdp !== false && (hardware.isHandheld || hardware.deviceKind === 'handheld');
   const supportsBrightness = hardware.supportsBrightness !== false && hardware.deviceKind !== 'desktop';
@@ -657,8 +661,67 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
           </div>
         </div>
 
-        {/* Pinned Bottom Footer: Fullscreen Toggle & Gamepad Hints */}
+        {/* Pinned Bottom Footer: Console Power Strip, Fullscreen Toggle & Gamepad Hints */}
         <div className="p-4 sm:p-5 pt-3.5 border-t border-white/[0.08] bg-[#090b10]/95 backdrop-blur-md shrink-0 space-y-2.5">
+          {(onSwitchToDesktop || onSystemPower) && (
+            <div className="grid grid-cols-4 gap-1.5">
+              {onSystemPower && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    onClose();
+                    onSystemPower('sleep');
+                  }}
+                  className="py-2 px-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-white/80 hover:text-white text-[11px] font-medium transition-all cursor-pointer text-center"
+                  title="Put system to sleep"
+                >
+                  Sleep
+                </button>
+              )}
+              {onSwitchToDesktop && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    onClose();
+                    onSwitchToDesktop();
+                  }}
+                  className="py-2 px-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-white/80 hover:text-white text-[11px] font-medium transition-all cursor-pointer text-center"
+                  title="Exit FSE & switch to Windows Desktop"
+                >
+                  Desktop
+                </button>
+              )}
+              {onSystemPower && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    onSystemPower('restart');
+                  }}
+                  className="py-2 px-2 rounded-xl bg-white/[0.04] hover:bg-amber-500/20 border border-white/[0.08] hover:border-amber-500/35 text-white/80 hover:text-amber-300 text-[11px] font-medium transition-all cursor-pointer text-center"
+                  title="Restart Windows"
+                >
+                  Restart
+                </button>
+              )}
+              {onSystemPower && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playSelect();
+                    onSystemPower('shutdown');
+                  }}
+                  className="py-2 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 hover:text-rose-200 text-[11px] font-medium transition-all cursor-pointer text-center"
+                  title="Shut down system"
+                >
+                  Shut Down
+                </button>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             data-qam-row="fullscreen"

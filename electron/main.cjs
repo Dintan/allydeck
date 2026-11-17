@@ -1,8 +1,15 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, dialog, powerMonitor } = require('electron');
 const path = require('path');
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
+
+// Match Windows 11 FSE Sparse Identity AUMID so Windows treats AllyDeck as the native FSE Home Shell
+try {
+  app.setAppUserModelId('Antigravity.AllyDeck_6fh2s4ghfgx4g!App');
+  app.commandLine.appendSwitch('enable-gpu-rasterization');
+  app.commandLine.appendSwitch('enable-zero-copy');
+} catch {}
 
 const logPath = path.join(os.homedir(), 'allydeck-launch.log');
 function log(msg) {
@@ -118,7 +125,26 @@ function startEmbeddedBackend(port = 3456) {
     // Import and register server API routes
     try {
       const { hardwareDaemon } = require('../dist-server/hardwareDaemon.cjs');
-      hardwareDaemon.ensureStarted();
+      // Defer PowerShell daemon spawn slightly so the HTTP server binds and paints the UI immediately
+      setImmediate(() => {
+        hardwareDaemon.ensureStarted();
+      });
+
+      // Summon AllyDeck immediately when ROG Ally hardware Home/QAM button is pressed mid-game
+      hardwareDaemon.onAllyButton((btn) => {
+        log(`ROG Ally hardware button pressed: ${btn}`);
+        if (mainWindow) {
+          try {
+            mainWindow.webContents.setFrameRate(60);
+            if (mainWindow.isMinimized()) mainWindow.restore();
+            mainWindow.show();
+            mainWindow.setFullScreen(true);
+            mainWindow.setKiosk(true);
+            mainWindow.focus();
+            hardwareDaemon.focusGame(process.pid, '');
+          } catch {}
+        }
+      });
       const { getMountedDrives, scanRealSteamGames, scanRealEpicGames, scanRealGOGGames, scanRealXboxGames, scanRealDirectoryGames, launchRealProcess, isPidAlive, isDirectoryProcessActive } = require('../dist-server/nativeScanners.cjs');
       const { listSubdirectories } = require('../dist-server/directoryExplorer.cjs');
       const { pickBestTitleMatch, isCloseTitleMatch, scoreTitleMatch, searchQueryVariants } = require('../dist-server/titleMatch.cjs');
@@ -317,6 +343,27 @@ function startEmbeddedBackend(port = 3456) {
         res.json({ success: true });
       });
 
+      serverApp.post('/api/hardware/refresh-rate', (req, res) => {
+        const { refreshRate } = req.body || {};
+        hardwareDaemon.setRefreshRate(Number(refreshRate || 120));
+        res.json({ success: true });
+      });
+
+      serverApp.get('/api/hardware/ally-button', (req, res) => {
+        const since = Number(req.query.since || 0);
+        res.json({ success: true, event: hardwareDaemon.consumeAllyButtonEvent(since) });
+      });
+
+      serverApp.post('/api/hardware/desktop', (req, res) => {
+        hardwareDaemon.setFse(false);
+        if (mainWindow) {
+          mainWindow.setKiosk(false);
+          mainWindow.setFullScreen(false);
+          mainWindow.minimize();
+        }
+        res.json({ success: true });
+      });
+
       serverApp.post('/api/scan', async (req, res) => {
         try {
           const settings = req.body || {};
@@ -413,6 +460,64 @@ function startEmbeddedBackend(port = 3456) {
         res.json({ success: true, active, path: dir });
       });
 
+      serverApp.post('/api/process/focus', async (req, res) => {
+        try {
+          const { pid, installDir } = req.body || {};
+          const focused = await hardwareDaemon.focusGame(Number(pid || 0), String(installDir || ''));
+          res.json({ success: true, focused });
+        } catch (e) {
+          res.status(500).json({ success: false, error: e.message });
+        }
+      });
+
+      serverApp.post('/api/process/kill', async (req, res) => {
+        try {
+          const { pid, installDir } = req.body || {};
+          const killed = await hardwareDaemon.killGame(Number(pid || 0), String(installDir || ''));
+          res.json({ success: true, killed });
+        } catch (e) {
+          res.status(500).json({ success: false, error: e.message });
+        }
+      });
+
+      serverApp.post('/api/system/fse-mode', (req, res) => {
+        const { enable } = req.body || {};
+        const wantFse = Boolean(enable);
+        hardwareDaemon.setFse(wantFse);
+        if (!wantFse && mainWindow) {
+          mainWindow.setKiosk(false);
+          mainWindow.setFullScreen(false);
+          mainWindow.minimize();
+        } else if (wantFse && mainWindow) {
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.setFullScreen(true);
+          mainWindow.setKiosk(true);
+          mainWindow.focus();
+        }
+        res.json({ success: true, fseActive: wantFse });
+      });
+
+      serverApp.post('/api/system/fse-register', async (req, res) => {
+        try {
+          const { action } = req.body || {};
+          const act = action === 'unregister' ? 'unregister' : 'register';
+          const installDir = path.dirname(process.execPath);
+          const result = await hardwareDaemon.manageFseHome(act, installDir);
+          res.json(result);
+        } catch (e) {
+          res.status(500).json({ success: false, error: e.message });
+        }
+      });
+
+      serverApp.post('/api/system/power', (req, res) => {
+        const { action } = req.body || {};
+        if (action === 'sleep' || action === 'restart' || action === 'shutdown') {
+          hardwareDaemon.systemPower(action);
+        }
+        res.json({ success: true });
+      });
+
       serverApp.get('/api/system/fullscreen', (req, res) => {
         if (mainWindow) {
           const isFull = mainWindow.isFullScreen();
@@ -446,24 +551,32 @@ function startEmbeddedBackend(port = 3456) {
         res.json({ success: true });
       });
 
-      // Leave kiosk so the game can take the foreground after splash
+      // Leave kiosk and enter EcoQoS (1fps) so the game takes 100% foreground resources
       serverApp.post('/api/system/suspend', (req, res) => {
+        const { pid, installDir } = req.body || {};
         if (mainWindow) {
+          try { mainWindow.webContents.setFrameRate(1); } catch {}
           mainWindow.setKiosk(false);
           mainWindow.setFullScreen(false);
           mainWindow.minimize();
+        }
+        if (pid || installDir) {
+          hardwareDaemon.focusGame(Number(pid || 0), String(installDir || '')).catch(() => {});
         }
         res.json({ success: true });
       });
 
       serverApp.post('/api/system/resume', (req, res) => {
+        hardwareDaemon.sweepPopups();
         if (mainWindow) {
+          try { mainWindow.webContents.setFrameRate(60); } catch {}
           if (mainWindow.isMinimized()) mainWindow.restore();
           mainWindow.show();
           mainWindow.setFullScreen(true);
           mainWindow.setKiosk(true);
           mainWindow.focus();
         }
+        hardwareDaemon.focusGame(process.pid, '').catch(() => {});
         res.json({ success: true });
       });
 
@@ -677,6 +790,19 @@ async function createWindow() {
 
 app.whenReady().then(() => {
   createWindow();
+
+  // Modern Standby Wake Hook: re-apply active TDP 2s after wake when the ASUS EC resets
+  try {
+    powerMonitor.on('resume', () => {
+      log('powerMonitor: system resumed from sleep');
+      setTimeout(() => {
+        try {
+          const { hardwareDaemon } = require('../dist-server/hardwareDaemon.cjs');
+          hardwareDaemon.reapplyTdp();
+        } catch {}
+      }, 2000);
+    });
+  } catch {}
 
   app.on('second-instance', () => {
     if (mainWindow) {

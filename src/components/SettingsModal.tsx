@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AppSettings } from '../types';
+import { AppSettings, HardwareState } from '../types';
 import { 
   X, RefreshCw, Terminal, Key, Shield, Download, Check,
   HardDrive, FolderPlus, Trash2, Layers, Sliders, LayoutGrid
@@ -21,6 +21,10 @@ interface SettingsModalProps {
   onAddManualGame?: () => void;
   isScanning: boolean;
   scanStatus?: string;
+  hardware?: HardwareState;
+  onSetFseMode?: (enable: boolean) => Promise<void>;
+  onRegisterFseHome?: (action: 'register' | 'unregister') => Promise<{ success: boolean; error?: string }>;
+  onSystemPower?: (action: 'sleep' | 'restart' | 'shutdown') => void;
 }
 
 type SettingsTab = 'layout' | 'drives' | 'stores' | 'fse' | 'metadata' | 'general';
@@ -43,6 +47,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onAddManualGame,
   isScanning,
   scanStatus,
+  hardware,
+  onSetFseMode,
+  onRegisterFseHome,
+  onSystemPower,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('layout');
   const [steamGridDbKey, setSteamGridDbKey] = useState(settings.metadata.steamGridDbApiKey || '');
@@ -52,6 +60,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [theGamesDbKey, setTheGamesDbKey] = useState(settings.metadata.theGamesDbApiKey || '');
   const [savedKeyMsg, setSavedKeyMsg] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
+  const [fseStatusMsg, setFseStatusMsg] = useState<string | null>(null);
+  const [fseBusy, setFseBusy] = useState(false);
   const [availableDrives, setAvailableDrives] = useState<SystemDrive[]>([]);
   const [isFolderPickerOpen, setIsFolderPickerOpen] = useState(false);
 
@@ -123,12 +133,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   });
 
+  const handleRegisterNativeFse = async (action: 'register' | 'unregister') => {
+    if (!onRegisterFseHome || fseBusy) return;
+    setFseBusy(true);
+    setFseStatusMsg(action === 'register' ? 'Registering AllyDeck Sparse Identity Package...' : 'Restoring standard Windows Home App...');
+    const res = await onRegisterFseHome(action);
+    setFseBusy(false);
+    if (res.success) {
+      soundEngine.playSuccess();
+      setFseStatusMsg(
+        action === 'register'
+          ? 'AllyDeck registered as your native Windows 11 FSE Home App (No AnyFSE required)!'
+          : 'Restored default Windows Gaming Home App.'
+      );
+    } else {
+      setFseStatusMsg(res.error || 'Operation cancelled or failed.');
+    }
+    setTimeout(() => setFseStatusMsg(null), 5000);
+  };
+
   const getTabMaxRows = (tab: SettingsTab, driveCount: number) => {
     switch (tab) {
       case 'layout': return 5;
       case 'drives': return Math.max(1, 1 + driveCount + 2);
       case 'stores': return 4;
-      case 'fse': return 2;
+      case 'fse': return 4;
       case 'metadata': return 6;
       case 'general': return 3;
       default: return 4;
@@ -246,9 +275,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
     } else if (currentTab === 'fse') {
       if (currentRow === 0) {
-        downloadScript(`@echo off\nreg add "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon" /v Shell /t REG_SZ /d "cmd /c start chrome --kiosk http://localhost:5173" /f\necho FSE Shell Enabled. Restart or log off to apply.\npause`, 'enable-fse-shell.bat');
+        void handleRegisterNativeFse('register');
       } else if (currentRow === 1) {
-        downloadScript(`@echo off\nreg delete "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon" /v Shell /f\necho Restored standard explorer.exe desktop shell.\npause`, 'restore-desktop.bat');
+        if (onSetFseMode) {
+          void onSetFseMode(!hardware?.fseActive);
+        }
+      } else if (currentRow === 2) {
+        update({
+          ...s,
+          fse: { ...s.fse, suspendLauncherOnGame: !s.fse.suspendLauncherOnGame },
+        });
+      } else if (currentRow === 3) {
+        void handleRegisterNativeFse('unregister');
       }
     } else if (currentTab === 'metadata') {
       const { steamGridDbKey, rawgKey, igdbClientId, igdbClientSecret, theGamesDbKey } = settingsActionsRef.current;
@@ -1080,57 +1118,131 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {/* TAB 4: SYSTEM (Windows FSE Kiosk Scripts) */}
+          {/* TAB 4: SYSTEM (Native Windows 11 FSE Home Shell & Console OS Integration) */}
           {activeTab === 'fse' && (
             <div className="space-y-3">
-              <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-1.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                  <Shield className="w-3.5 h-3.5 text-white/70" />
-                  <span>Windows console shell</span>
+              <div className="p-3.5 rounded-2xl bg-white/[0.03] border border-white/[0.08] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                    <Shield className="w-3.5 h-3.5 text-rose-400" />
+                    <span>Native Windows 11 FSE Home Shell</span>
+                  </div>
+                  <span
+                    className={`text-[10.5px] px-2 py-0.5 rounded-md border font-medium ${
+                      hardware?.fseHomeRegistered
+                        ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
+                        : 'text-amber-300 bg-amber-500/15 border-amber-500/30'
+                    }`}
+                  >
+                    {hardware?.fseHomeRegistered ? 'Native FSE Home Active' : 'Using External / Xbox Home'}
+                  </span>
                 </div>
                 <p className="text-xs text-white/55 leading-relaxed">
-                  Replace <code className="font-mono text-white/80">explorer.exe</code> with AllyDeck for direct console boot and lower background overhead.
+                  Registers AllyDeck directly with Windows 11’s <code className="font-mono text-white/80">windows.gamingApp</code> Full Screen Experience API (<code className="font-mono text-white/80">Antigravity.AllyDeck</code>)—eliminating AnyFSE and Xbox App boot overhead while keeping Game Bar and store protocols intact.
                 </p>
               </div>
 
+              {/* Row 0: Register AllyDeck as Native Windows 11 FSE Home App */}
               <button
                 type="button"
                 data-settings-row="0"
-                onClick={() => downloadScript(`@echo off\nreg add "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon" /v Shell /t REG_SZ /d "cmd /c start chrome --kiosk http://localhost:5173" /f\necho FSE Shell Enabled. Restart or log off to apply.\npause`, 'enable-fse-shell.bat')}
+                disabled={fseBusy}
+                onClick={() => void handleRegisterNativeFse('register')}
                 className={`w-full p-3.5 rounded-2xl border text-xs font-medium text-left transition-all flex items-center justify-between cursor-pointer ${
                   focusedRowIndex === 0
                     ? 'border-white/50 bg-white/[0.12] ring-2 ring-white/40 text-white'
                     : 'bg-white/[0.03] border-white/[0.08] text-white/85 hover:bg-white/[0.06]'
                 }`}
               >
-                <div>
-                  <span className="font-semibold text-white block">Enable console shell</span>
-                  <span className="text-[11px] text-white/45 font-mono">enable-fse-shell.bat</span>
+                <div className="pr-3">
+                  <span className="font-semibold text-white block">
+                    {hardware?.fseHomeRegistered
+                      ? 'Re-apply AllyDeck as Native FSE Home App'
+                      : 'Set AllyDeck as Native Windows 11 FSE Home App'}
+                  </span>
+                  <span className="text-[11px] text-white/50 block mt-0.5">
+                    Registers Sparse Identity Package & enables direct FSE boot (replaces AnyFSE)
+                  </span>
                 </div>
-                <Download className="w-4 h-4 text-white/65 shrink-0" />
+                <span className="px-2.5 py-1 rounded-lg bg-rose-600/20 border border-rose-500/40 text-rose-300 text-[11px] font-semibold shrink-0">
+                  {fseBusy ? 'Working…' : hardware?.fseHomeRegistered ? 'Registered' : 'Install'}
+                </span>
               </button>
 
+              {/* Row 1: Live Toggle Windows 11 FSE Mode */}
+              <div
+                data-settings-row="1"
+                onClick={() => {
+                  soundEngine.playSelect();
+                  if (onSetFseMode) void onSetFseMode(!hardware?.fseActive);
+                }}
+                className={`p-3.5 rounded-2xl bg-white/[0.03] border transition-all flex items-center justify-between cursor-pointer ${
+                  focusedRowIndex === 1
+                    ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40'
+                    : 'border-white/[0.08]'
+                }`}
+              >
+                <div className="pr-3">
+                  <div className="text-xs font-semibold text-white">Windows 11 Full Screen Experience (FSE) Posture</div>
+                  <div className="text-[11px] text-white/50 mt-0.5">
+                    Live switch between Console FSE mode and Windows Desktop (<code className="font-mono">SetGamingFullScreenExperience</code>)
+                  </div>
+                </div>
+                <div className={`w-9 h-5 rounded-full p-0.5 transition-all shrink-0 ${hardware?.fseActive ? 'bg-emerald-500' : 'bg-white/15'}`}>
+                  <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-all ${hardware?.fseActive ? 'translate-x-4' : 'translate-x-0'}`} />
+                </div>
+              </div>
+
+              {/* Row 2: EcoQoS Game Handoff */}
+              <div
+                data-settings-row="2"
+                onClick={() => {
+                  soundEngine.playSelect();
+                  onUpdateSettings({
+                    ...settings,
+                    fse: { ...settings.fse, suspendLauncherOnGame: !settings.fse.suspendLauncherOnGame },
+                  });
+                }}
+                className={`p-3.5 rounded-2xl bg-white/[0.03] border transition-all flex items-center justify-between cursor-pointer ${
+                  focusedRowIndex === 2
+                    ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40'
+                    : 'border-white/[0.08]'
+                }`}
+              >
+                <div className="pr-3">
+                  <div className="text-xs font-semibold text-white">Zero-flash game handoff & EcoQoS suspension</div>
+                  <div className="text-[11px] text-white/50 mt-0.5">
+                    Waits for game window HWND before hiding AllyDeck and throttles background UI to 1 FPS while playing
+                  </div>
+                </div>
+                <div className={`w-9 h-5 rounded-full p-0.5 transition-all shrink-0 ${settings.fse.suspendLauncherOnGame ? 'bg-rose-600' : 'bg-white/15'}`}>
+                  <div className={`w-4 h-4 rounded-full bg-white shadow-sm transition-all ${settings.fse.suspendLauncherOnGame ? 'translate-x-4' : 'translate-x-0'}`} />
+                </div>
+              </div>
+
+              {/* Row 3: Restore Default Windows Gaming Home */}
               <button
                 type="button"
-                data-settings-row="1"
-                onClick={() => downloadScript(`@echo off\nreg delete "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon" /v Shell /f\necho Restored standard explorer.exe desktop shell.\npause`, 'restore-desktop.bat')}
+                data-settings-row="3"
+                disabled={fseBusy}
+                onClick={() => void handleRegisterNativeFse('unregister')}
                 className={`w-full p-3.5 rounded-2xl border text-xs font-medium text-left transition-all flex items-center justify-between cursor-pointer ${
-                  focusedRowIndex === 1
+                  focusedRowIndex === 3
                     ? 'border-white/50 bg-white/[0.12] ring-2 ring-white/40 text-white'
                     : 'bg-white/[0.03] border-white/[0.08] text-white/85 hover:bg-white/[0.06]'
                 }`}
               >
                 <div>
-                  <span className="font-semibold text-white block">Restore Windows desktop</span>
-                  <span className="text-[11px] text-white/45 font-mono">restore-desktop.bat</span>
+                  <span className="font-semibold text-white block">Restore default Windows desktop / Xbox Home</span>
+                  <span className="text-[11px] text-white/45">Unregisters AllyDeck FSE identity and restores standard Windows startup</span>
                 </div>
                 <RefreshCw className="w-4 h-4 text-white/55 shrink-0" />
               </button>
 
-              {copiedScript && (
+              {fseStatusMsg && (
                 <div className="text-xs text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl py-2 px-3 flex items-center gap-2 justify-center">
-                  <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Script saved to Downloads</span>
+                  <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span>{fseStatusMsg}</span>
                 </div>
               )}
             </div>
