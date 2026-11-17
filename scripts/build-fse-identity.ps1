@@ -2,24 +2,20 @@ $ErrorActionPreference = "Stop"
 
 $sdkBin = "C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64"
 if (-not (Test-Path $sdkBin)) {
-    $found = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "makeappx.exe" -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -like "*\x64\makeappx.exe" } |
+    $found = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter "makepri.exe" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -like "*\x64\makepri.exe" } |
         Select-Object -First 1
     if ($found) {
         $sdkBin = Split-Path $found.FullName -Parent
     }
 }
 
-$makeAppx = Join-Path $sdkBin "makeappx.exe"
-$makePri  = Join-Path $sdkBin "makepri.exe"
-$signTool = Join-Path $sdkBin "signtool.exe"
+$makePri = Join-Path $sdkBin "makepri.exe"
 
 $rootDir = Split-Path $PSScriptRoot -Parent
 $outDir = Join-Path $rootDir "fse-identity"
-$stageDir = Join-Path $outDir "stage"
-$assetsDir = Join-Path $stageDir "Assets"
+$assetsDir = Join-Path $outDir "Assets"
 
-if (Test-Path $stageDir) { Remove-Item $stageDir -Recurse -Force }
 New-Item -ItemType Directory -Path $assetsDir -Force | Out-Null
 
 # 1. Create clean PNG logos required by AppxManifest VisualElements
@@ -41,11 +37,11 @@ New-LogoPng (Join-Path $assetsDir "StoreLogo.png") 50
 New-LogoPng (Join-Path $assetsDir "Square150x150Logo.png") 150
 New-LogoPng (Join-Path $assetsDir "Square44x44Logo.png") 44
 
-$publisherCn = "Antigravity-AllyDeck"
+$publisherCn = "DDCC7751-898D-4BC9-B80C-4AA73E5D5762"
 $identityName = "Antigravity.AllyDeck"
 $pkgVersion = "1.16.18.0"
 
-# 2. Write CustomCapability.SCCD (Required by Windows 11 to authorize Microsoft.appCategory.gamingHome_8wekyb3d8bbwe)
+# 2. Write CustomCapability.SCCD (Authorizes Microsoft.appCategory.gamingHome_8wekyb3d8bbwe in Developer Mode)
 $sccdXml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <CustomCapabilityDescriptor xmlns="http://schemas.microsoft.com/appx/2018/sccd" xmlns:s="http://schemas.microsoft.com/appx/2018/sccd">
@@ -56,9 +52,9 @@ $sccdXml = @"
   <Catalog>FFFF</Catalog>
 </CustomCapabilityDescriptor>
 "@
-[System.IO.File]::WriteAllText((Join-Path $stageDir "CustomCapability.SCCD"), $sccdXml, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText((Join-Path $outDir "CustomCapability.SCCD"), $sccdXml, (New-Object System.Text.UTF8Encoding($false)))
 
-# 3. Write Sparse Identity AppxManifest.xml with windows.gamingApp + gamingHome capability
+# 3. Write AppxManifest.xml for direct in-place Add-AppxPackage -Register (no external location or cert required)
 $manifestXml = @"
 <?xml version="1.0" encoding="utf-8"?>
 <Package
@@ -85,7 +81,6 @@ $manifestXml = @"
     <DisplayName>AllyDeck</DisplayName>
     <PublisherDisplayName>Antigravity</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
     <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
   </Properties>
 
@@ -126,81 +121,27 @@ $manifestXml = @"
 </Package>
 "@
 
-[System.IO.File]::WriteAllText((Join-Path $stageDir "AppxManifest.xml"), $manifestXml, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText((Join-Path $outDir "AppxManifest.xml"), $manifestXml, (New-Object System.Text.UTF8Encoding($false)))
 
-# 4. Generate resources.pri if makepri.exe is available
+# 4. Generate resources.pri inside fse-identity
 if (Test-Path $makePri) {
-    Push-Location $stageDir
+    Push-Location $outDir
     & $makePri createconfig /cf priconfig.xml /dq en-US /o | Out-Null
-    & $makePri new /pr $stageDir /cf (Join-Path $stageDir "priconfig.xml") /o | Out-Null
-    Remove-Item (Join-Path $stageDir "priconfig.xml") -Force -ErrorAction SilentlyContinue
+    & $makePri new /pr $outDir /cf (Join-Path $outDir "priconfig.xml") /o | Out-Null
+    Remove-Item (Join-Path $outDir "priconfig.xml") -Force -ErrorAction SilentlyContinue
     Pop-Location
 }
 
-# 5. Pack Sparse Identity .appx with /nv (no validation required for external executable)
-$appxPath = Join-Path $outDir "AllyDeck.identity.appx"
-if (Test-Path $appxPath) { Remove-Item $appxPath -Force }
-& $makeAppx pack /overwrite /nv /d $stageDir /p $appxPath | Out-Null
-
-# 6. Ensure code-signing certificate exists in CurrentUser\My and sign the .appx
-$cert = Get-ChildItem Cert:\CurrentUser\My |
-    Where-Object { $_.Subject -eq "CN=$publisherCn" -and $_.HasPrivateKey } |
-    Sort-Object NotAfter -Descending |
-    Select-Object -First 1
-
-if (-not $cert) {
-    $cert = New-SelfSignedCertificate `
-        -Type CodeSigningCert `
-        -Subject "CN=$publisherCn" `
-        -FriendlyName "AllyDeck FSE Home Identity Signing" `
-        -CertStoreLocation "Cert:\CurrentUser\My" `
-        -KeyAlgorithm RSA `
-        -KeyLength 2048 `
-        -HashAlgorithm SHA256 `
-        -KeyExportPolicy Exportable `
-        -KeyUsage DigitalSignature `
-        -NotAfter (Get-Date).AddYears(10)
-}
-
-$cerPath = Join-Path $outDir "AllyDeck.cer"
-Export-Certificate -Cert $cert -FilePath $cerPath -Force | Out-Null
-
-& $signTool sign /sha1 $cert.Thumbprint /fd SHA256 $appxPath | Out-Null
-
-# 7. Compute exact Windows PublisherId (Crockford Base32 of SHA256("CN=Antigravity-AllyDeck" in UTF-16LE))
-$pubBytes = [System.Text.Encoding]::Unicode.GetBytes("CN=$publisherCn")
-$sha = [System.Security.Cryptography.SHA256]::Create().ComputeHash($pubBytes)
-$alphabet = "0123456789abcdefghjkmnpqrstvwxyz"
-$bits = 0
-$bitsCount = 0
-$pubIdChars = New-Object System.Text.StringBuilder
-for ($i = 0; $i -lt 8; $i++) {
-    $bits = ($bits -shl 8) -bor $sha[$i]
-    $bitsCount += 8
-    while ($bitsCount -ge 5) {
-        $bitsCount -= 5
-        $idx = ($bits -shr $bitsCount) -band 0x1F
-        [void]$pubIdChars.Append($alphabet[$idx])
-    }
-}
-if ($bitsCount -gt 0) {
-    $idx = ($bits -shl (5 - $bitsCount)) -band 0x1F
-    [void]$pubIdChars.Append($alphabet[$idx])
-}
-$publisherId = $pubIdChars.ToString().Substring(0, 13)
-$pfn = "${identityName}_${publisherId}"
-$aumid = "${pfn}!App"
-
+$aumid = "Antigravity.AllyDeck_by4wjhxmygwn4!App"
 $meta = @{
     identityName = $identityName
     publisher = "CN=$publisherCn"
-    publisherId = $publisherId
-    packageFamilyName = $pfn
+    packageFamilyName = "Antigravity.AllyDeck_by4wjhxmygwn4"
     appUserModelId = $aumid
     version = $pkgVersion
 }
 $meta | ConvertTo-Json | Set-Content -Path (Join-Path $outDir "fse-meta.json") -Encoding UTF8
 
-Remove-Item $stageDir -Recurse -Force -ErrorAction SilentlyContinue
-Write-Output "Built Sparse Identity Package (with CustomCapability.SCCD): $appxPath"
-Write-Output "AUMID: $aumid"
+Remove-Item (Join-Path $outDir "AllyDeck.identity.appx") -Force -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $outDir "AllyDeck.cer") -Force -ErrorAction SilentlyContinue
+Write-Output "Generated in-place AppxManifest.xml + CustomCapability.SCCD + resources.pri ($aumid)"

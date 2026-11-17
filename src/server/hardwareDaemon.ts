@@ -322,10 +322,10 @@ class HardwareDaemon {
         let err = '';
         child.stdout?.on('data', (d) => { out += d.toString(); });
         child.stderr?.on('data', (d) => { err += d.toString(); });
-        child.on('close', (code) => {
+        child.on('close', () => {
           this.pollTelemetry();
-          const ok = code === 0 || out.includes('FSE_REGISTERED_OK') || out.includes('FSE_UNREGISTERED_OK');
-          resolve({ success: ok, output: out.trim(), error: err.trim() || undefined });
+          const ok = out.includes('FSE_REGISTERED_OK') || out.includes('FSE_UNREGISTERED_OK');
+          resolve({ success: ok, output: out.trim(), error: err.trim() || (!ok ? 'Registration did not complete' : undefined) });
         });
         child.on('error', (e) => {
           resolve({ success: false, error: e.message });

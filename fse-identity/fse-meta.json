@@ -1,8 +1,7 @@
 ﻿{
+    "publisher":  "CN=DDCC7751-898D-4BC9-B80C-4AA73E5D5762",
+    "appUserModelId":  "Antigravity.AllyDeck_by4wjhxmygwn4!App",
     "version":  "1.16.18.0",
-    "publisher":  "CN=Antigravity-AllyDeck",
-    "appUserModelId":  "Antigravity.AllyDeck_6fh2s4ghfgx4g!App",
     "identityName":  "Antigravity.AllyDeck",
-    "publisherId":  "6fh2s4ghfgx4g",
-    "packageFamilyName":  "Antigravity.AllyDeck_6fh2s4ghfgx4g"
+    "packageFamilyName":  "Antigravity.AllyDeck_by4wjhxmygwn4"
 }

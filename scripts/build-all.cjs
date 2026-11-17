@@ -24,7 +24,7 @@ esbuildSync({
 
 console.log('--- [2/3] Copying PowerShell Daemons & FSE Identity ---');
 fs.copyFileSync('src/server/persistentWorker.ps1', 'dist-server/persistentWorker.ps1');
-if (!fs.existsSync('fse-identity/AllyDeck.identity.appx') && fs.existsSync('scripts/build-fse-identity.ps1')) {
+if (!fs.existsSync('fse-identity/AppxManifest.xml') && fs.existsSync('scripts/build-fse-identity.ps1')) {
   try {
     execSync('powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-fse-identity.ps1', { stdio: 'inherit' });
   } catch (e) {

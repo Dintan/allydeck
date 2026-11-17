@@ -6,7 +6,7 @@ const os = require('os');
 
 // Match Windows 11 FSE Sparse Identity AUMID so Windows treats AllyDeck as the native FSE Home Shell
 try {
-  app.setAppUserModelId('Antigravity.AllyDeck_6fh2s4ghfgx4g!App');
+  app.setAppUserModelId('Antigravity.AllyDeck_by4wjhxmygwn4!App');
   app.commandLine.appendSwitch('enable-gpu-rasterization');
   app.commandLine.appendSwitch('enable-zero-copy');
 } catch {}
@@ -503,7 +503,17 @@ function startEmbeddedBackend(port = 3456) {
           const { action } = req.body || {};
           const act = action === 'unregister' ? 'unregister' : 'register';
           const installDir = path.dirname(process.execPath);
+          const wasFull = mainWindow ? mainWindow.isFullScreen() : false;
+          if (mainWindow && wasFull) {
+            try { mainWindow.setKiosk(false); } catch {}
+          }
           const result = await hardwareDaemon.manageFseHome(act, installDir);
+          if (mainWindow && wasFull) {
+            try {
+              mainWindow.setKiosk(true);
+              mainWindow.focus();
+            } catch {}
+          }
           res.json(result);
         } catch (e) {
           res.status(500).json({ success: false, error: e.message });

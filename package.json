@@ -32,6 +32,24 @@
       "fse-identity/**/*",
       "package.json"
     ],
+    "extraFiles": [
+      {
+        "from": "fse-identity/AppxManifest.xml",
+        "to": "AppxManifest.xml"
+      },
+      {
+        "from": "fse-identity/CustomCapability.SCCD",
+        "to": "CustomCapability.SCCD"
+      },
+      {
+        "from": "fse-identity/resources.pri",
+        "to": "resources.pri"
+      },
+      {
+        "from": "fse-identity/Assets",
+        "to": "Assets"
+      }
+    ],
     "win": {
       "target": [
         "nsis"
@@ -45,7 +63,8 @@
       "deleteAppDataOnUninstall": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AllyDeck"
+      "shortcutName": "AllyDeck",
+      "include": "build/installer.nsh"
     }
   },
   "keywords": [
