@@ -430,9 +430,16 @@ function startEmbeddedBackend(port = 3456) {
         }
       });
 
+      serverApp.post('/api/hardware/ubisoft-vault', (req, res) => {
+        const { password } = req.body || {};
+        hardwareDaemon.setUbisoftPassword(String(password || ''));
+        res.json({ success: true });
+      });
+
       serverApp.post('/api/launch', async (req, res) => {
         try {
           const { launchUri } = req.body;
+          hardwareDaemon.armUbisoftAutoLogin();
           const result = await launchRealProcess(String(launchUri || ''));
           res.json(result);
         } catch (e) {

@@ -675,6 +675,10 @@ export const App: React.FC = () => {
         setPlayingGame(null);
         setPlayStartedAt(0);
         setShowNowPlayingOverlay(false);
+        launcherSuspendedRef.current = false;
+        if (settings.fse.restoreOnExit) {
+          resumeLauncher().catch(() => {});
+        }
       });
 
       if (cancelled) return;
@@ -1274,6 +1278,7 @@ export const App: React.FC = () => {
         onSetFseMode={(enable) => hardwareService.setFseMode(enable)}
         onRegisterFseHome={(act) => hardwareService.registerFseHome(act)}
         onSystemPower={(act) => hardwareService.systemPower(act)}
+        onSaveUbisoftPassword={(pwd) => hardwareService.saveUbisoftPassword(pwd)}
       />
 
       {/* On-Screen Gamepad Search Keyboard */}

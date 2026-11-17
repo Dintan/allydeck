@@ -25,6 +25,7 @@ interface SettingsModalProps {
   onSetFseMode?: (enable: boolean) => Promise<void>;
   onRegisterFseHome?: (action: 'register' | 'unregister') => Promise<{ success: boolean; error?: string }>;
   onSystemPower?: (action: 'sleep' | 'restart' | 'shutdown') => void;
+  onSaveUbisoftPassword?: (password: string) => Promise<boolean>;
 }
 
 type SettingsTab = 'layout' | 'drives' | 'stores' | 'fse' | 'metadata' | 'general';
@@ -51,6 +52,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSetFseMode,
   onRegisterFseHome,
   onSystemPower,
+  onSaveUbisoftPassword,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('layout');
   const [steamGridDbKey, setSteamGridDbKey] = useState(settings.metadata.steamGridDbApiKey || '');
@@ -58,6 +60,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [igdbClientId, setIgdbClientId] = useState(settings.metadata.igdbClientId || '');
   const [igdbClientSecret, setIgdbClientSecret] = useState(settings.metadata.igdbClientSecret || '');
   const [theGamesDbKey, setTheGamesDbKey] = useState(settings.metadata.theGamesDbApiKey || '');
+  const [ubisoftPassword, setUbisoftPassword] = useState('');
+  const [ubisoftSavedMsg, setUbisoftSavedMsg] = useState<string | null>(null);
   const [savedKeyMsg, setSavedKeyMsg] = useState(false);
   const [copiedScript, setCopiedScript] = useState(false);
   const [fseStatusMsg, setFseStatusMsg] = useState<string | null>(null);
@@ -156,7 +160,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     switch (tab) {
       case 'layout': return 5;
       case 'drives': return Math.max(1, 1 + driveCount + 2);
-      case 'stores': return 4;
+      case 'stores': return 5;
       case 'fse': return 4;
       case 'metadata': return 6;
       case 'general': return 3;
@@ -1115,6 +1119,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
               ))}
+
+              {/* Row 4: Ubisoft Connect Legacy Auto-Login Vault (Windows DPAPI Encrypted) */}
+              <div
+                data-settings-row="4"
+                className={`p-3.5 rounded-2xl bg-white/[0.03] border space-y-2.5 transition-all ${
+                  focusedRowIndex === 4
+                    ? 'border-white/50 bg-white/[0.07] ring-2 ring-white/40'
+                    : 'border-white/[0.08]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Key className="w-3.5 h-3.5 text-sky-400" />
+                    <span className="text-xs font-semibold text-white">Ubisoft Connect Legacy Auto-Login Vault</span>
+                  </div>
+                  <span
+                    className={`text-[10.5px] px-2 py-0.5 rounded-md border font-medium ${
+                      hardware?.ubisoftVaultConfigured
+                        ? 'text-emerald-300 bg-emerald-500/15 border-emerald-500/30'
+                        : 'text-white/45 bg-white/[0.03] border-white/[0.06]'
+                    }`}
+                  >
+                    {hardware?.ubisoftVaultConfigured ? 'Vault Active (Auto-Fill On)' : 'Not Configured'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-white/50 leading-relaxed">
+                  Encrypts your Ubisoft password with Windows DPAPI. Whenever a legacy Ubisoft Connect prompt (<code className="font-mono text-white/75">upc.exe</code>) appears during launch, AllyDeck automatically fills and submits it while keeping playtime tracking active.
+                </p>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="password"
+                    placeholder={
+                      hardware?.ubisoftVaultConfigured
+                        ? '•••••••••••• (Saved in Windows DPAPI Vault — enter new to replace)'
+                        : 'Enter Ubisoft Connect password...'
+                    }
+                    value={ubisoftPassword}
+                    onChange={(e) => setUbisoftPassword(e.target.value)}
+                    className="flex-1 px-3 py-2 rounded-xl bg-black/45 border border-white/10 text-white placeholder-white/30 text-xs font-mono focus:border-white/40 focus:outline-none select-text"
+                  />
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!onSaveUbisoftPassword || !ubisoftPassword.trim()) return;
+                      soundEngine.playSelect();
+                      const ok = await onSaveUbisoftPassword(ubisoftPassword);
+                      if (ok) {
+                        setUbisoftPassword('');
+                        setUbisoftSavedMsg('Ubisoft password encrypted & saved to DPAPI vault!');
+                        setTimeout(() => setUbisoftSavedMsg(null), 4000);
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition-all cursor-pointer shrink-0"
+                  >
+                    Save
+                  </button>
+                  {hardware?.ubisoftVaultConfigured && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!onSaveUbisoftPassword) return;
+                        soundEngine.playBack();
+                        await onSaveUbisoftPassword('');
+                        setUbisoftPassword('');
+                        setUbisoftSavedMsg('Ubisoft vault cleared.');
+                        setTimeout(() => setUbisoftSavedMsg(null), 3000);
+                      }}
+                      className="px-2.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-white/70 hover:text-white text-xs font-medium transition-all cursor-pointer shrink-0"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {ubisoftSavedMsg && (
+                  <div className="text-[11px] text-emerald-300 flex items-center gap-1.5 pt-0.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>{ubisoftSavedMsg}</span>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

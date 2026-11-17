@@ -85,6 +85,7 @@ export class HardwareService {
           if (t.fseHomeRegistered !== undefined) this.state.fseHomeRegistered = t.fseHomeRegistered;
           if (t.fseStartupEnabled !== undefined) this.state.fseStartupEnabled = t.fseStartupEnabled;
           if (t.fseCurrentHomeApp !== undefined) this.state.fseCurrentHomeApp = t.fseCurrentHomeApp;
+          if (t.ubisoftVaultConfigured !== undefined) this.state.ubisoftVaultConfigured = t.ubisoftVaultConfigured;
           this.state.batteryPercent = t.batteryPercent ?? this.state.batteryPercent;
           this.state.isCharging = t.isCharging ?? this.state.isCharging;
           this.state.chargeRateWatts = t.chargeRateWatts ?? this.state.chargeRateWatts;
@@ -249,6 +250,22 @@ export class HardwareService {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action }),
     }).catch(() => {});
+  }
+
+  public async saveUbisoftPassword(password: string): Promise<boolean> {
+    try {
+      this.state.ubisoftVaultConfigured = Boolean(password);
+      this.notify();
+      const res = await fetch('/api/hardware/ubisoft-vault', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+      await this.fetchLiveTelemetry();
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   public onAllyButton(cb: (button: 'HOME' | 'QAM') => void): () => void {

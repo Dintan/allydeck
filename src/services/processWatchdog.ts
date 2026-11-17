@@ -13,6 +13,8 @@ export interface PlaySession {
   /** Playnite-style: watch processes under this install folder */
   installDir?: string;
   seenGameProcess: boolean;
+  firstSeenAt?: number;
+  activePollCount: number;
   missCount: number;
 }
 
@@ -37,7 +39,8 @@ export function formatElapsed(ms: number): string {
 
 /**
  * Tracks an active play session.
- * Ends when: PID dies, install-folder processes exit (Playnite-style), or endSession().
+ * Handles secondary launcher handoffs (Ubisoft Connect upc.exe, EA App, Rockstar, Steam)
+ * where a stub .exe exits briefly while the secondary launcher authenticates and re-spawns the game.
  */
 export class ProcessWatchdog {
   private session: PlaySession | null = null;
@@ -80,6 +83,8 @@ export class ProcessWatchdog {
           pid,
           installDir: game.installDir,
           seenGameProcess: false,
+          firstSeenAt: undefined,
+          activePollCount: 0,
           missCount: 0,
         };
         this.startPolling();
@@ -137,7 +142,11 @@ export class ProcessWatchdog {
   private async pollSession(): Promise<void> {
     if (!this.session || this.ending) return;
 
-    // Prefer Playnite-style install-folder watch for Steam / store titles
+    const elapsedSinceLaunch = Date.now() - this.session.startedAt;
+    // Allow 3 full minutes (180s) for secondary launchers (Ubisoft Connect / EA / Steam) to log in & hand off
+    const inHandoffGraceWindow = elapsedSinceLaunch < 180_000;
+
+    // 1. Prefer Playnite-style install-folder watch whenever installDir is available
     if (this.session.installDir) {
       try {
         const res = await fetch(
@@ -146,30 +155,40 @@ export class ProcessWatchdog {
         if (res.ok) {
           const data = await res.json();
           if (data?.active) {
+            if (!this.session.seenGameProcess) {
+              this.session.firstSeenAt = Date.now();
+            }
             this.session.seenGameProcess = true;
+            this.session.activePollCount = (this.session.activePollCount || 0) + 1;
             this.session.missCount = 0;
             return;
           }
-          // Only end after we've seen the game once (Steam can take a while to start)
+
           if (this.session.seenGameProcess) {
+            // If the process was only seen briefly (< 5 polls = < 20s) during the 3-minute launch window,
+            // it was a DRM / Ubisoft Connect stub executable handing off to upc.exe — wait for the real game!
+            if (inHandoffGraceWindow && this.session.activePollCount < 5) {
+              this.session.seenGameProcess = false;
+              this.session.missCount = 0;
+              return;
+            }
+
             this.session.missCount = (this.session.missCount || 0) + 1;
-            // Require 3 consecutive missed polls (12 seconds) before ending session
             if (this.session.missCount >= 3) {
               this.endSession();
             }
             return;
           }
-          // Give Steam ~90s to spawn before giving up on auto-end
-          if (Date.now() - this.session.startedAt > 90_000 && !this.session.seenGameProcess) {
-            // Keep session for manual B-end / focus return; don't auto-kill
-            return;
-          }
+
+          // Do NOT fall through to the initial stub PID when installDir is being watched!
+          return;
         }
       } catch {
-        // ignore network error
+        return;
       }
     }
 
+    // 2. Fallback PID watch ONLY for games that have no installDir
     const pid = this.session.pid;
     if (!pid) return;
 
@@ -178,11 +197,15 @@ export class ProcessWatchdog {
       if (!res.ok) return;
       const data = await res.json();
       if (data?.alive === false) {
+        if (inHandoffGraceWindow && this.session.activePollCount < 5) {
+          return;
+        }
         this.session.missCount = (this.session.missCount || 0) + 1;
         if (this.session.missCount >= 3) {
           this.endSession();
         }
       } else {
+        this.session.activePollCount = (this.session.activePollCount || 0) + 1;
         this.session.missCount = 0;
       }
     } catch {

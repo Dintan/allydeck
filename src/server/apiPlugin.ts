@@ -545,6 +545,24 @@ export function nativeScannerPlugin(): Plugin {
           return;
         }
 
+        // 8b. Ubisoft Connect Encrypted Vault: POST /api/hardware/ubisoft-vault
+        if (url === '/api/hardware/ubisoft-vault' && req.method === 'POST') {
+          let body = '';
+          req.on('data', (chunk) => { body += chunk; });
+          req.on('end', () => {
+            try {
+              const { password } = body ? JSON.parse(body) : {};
+              hardwareDaemon.setUbisoftPassword(String(password || ''));
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ success: true }));
+            } catch (err: any) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ success: false, error: err.message }));
+            }
+          });
+          return;
+        }
+
         // 9. Real Launch Endpoint: POST /api/launch
         if (url === '/api/launch' && req.method === 'POST') {
           let body = '';
@@ -555,6 +573,7 @@ export function nativeScannerPlugin(): Plugin {
           req.on('end', async () => {
             try {
               const { launchUri } = JSON.parse(body);
+              hardwareDaemon.armUbisoftAutoLogin();
               const result = await launchRealProcess(launchUri);
               res.setHeader('Content-Type', 'application/json');
               res.end(JSON.stringify(result));

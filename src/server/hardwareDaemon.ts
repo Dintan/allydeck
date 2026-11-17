@@ -30,6 +30,7 @@ export interface HardwareTelemetry {
   fseHomeRegistered?: boolean;
   fseStartupEnabled?: boolean;
   fseCurrentHomeApp?: string;
+  ubisoftVaultConfigured?: boolean;
 }
 
 class HardwareDaemon {
@@ -302,6 +303,18 @@ class HardwareDaemon {
 
   public systemPower(action: 'sleep' | 'restart' | 'shutdown'): void {
     this.sendCommand(`SYSTEM_POWER ${action}`);
+  }
+
+  public setUbisoftPassword(password: string): void {
+    const clean = String(password || '');
+    const b64 = clean ? Buffer.from(clean, 'utf8').toString('base64') : '';
+    this.currentTelemetry.ubisoftVaultConfigured = Boolean(clean);
+    this.sendCommand(`SET_UBI_PASS ${b64}`);
+    setTimeout(() => this.pollTelemetry(), 400);
+  }
+
+  public armUbisoftAutoLogin(): void {
+    this.sendCommand('ARM_UBI_AUTOLOGIN');
   }
 
   public manageFseHome(action: 'register' | 'unregister', installDir?: string): Promise<{ success: boolean; output?: string; error?: string }> {

@@ -86,6 +86,7 @@ export interface HardwareState {
   fseHomeRegistered?: boolean;
   fseStartupEnabled?: boolean;
   fseCurrentHomeApp?: string;
+  ubisoftVaultConfigured?: boolean;
 }
 
 export interface FseSettings {

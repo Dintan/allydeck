@@ -5,7 +5,7 @@ $allyCacheDir = Join-Path $env:LOCALAPPDATA "AllyDeck"
 if (-not (Test-Path $allyCacheDir)) {
     New-Item -ItemType Directory -Path $allyCacheDir -Force -ErrorAction SilentlyContinue | Out-Null
 }
-$compiledDllPath = Join-Path $allyCacheDir "AllyDeckNative_v4.dll"
+$compiledDllPath = Join-Path $allyCacheDir "AllyDeckNative_v5.dll"
 
 $csharpSource = @"
 using System;
@@ -659,6 +659,90 @@ public static class ProcessHelper {
             } catch {}
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RECT {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+    private const uint KEYEVENTF_KEYUP = 0x0002;
+    private const byte VK_TAB = 0x09;
+    private const byte VK_RETURN = 0x0D;
+    private const byte VK_CONTROL = 0x11;
+    private const byte VK_A = 0x41;
+    private const byte VK_V = 0x56;
+
+    public static bool IsWindowStillVisible(IntPtr hWnd) {
+        if (hWnd == IntPtr.Zero) return false;
+        try {
+            if (!IsWindowVisible(hWnd)) return false;
+            RECT r;
+            if (GetWindowRect(hWnd, out r)) {
+                return (r.Right - r.Left) >= 180 && (r.Bottom - r.Top) >= 120;
+            }
+        } catch {}
+        return false;
+    }
+
+    public static IntPtr FindUbisoftPopupWindow() {
+        string[] ubiNames = new string[] { "upc", "UplayWebCore", "UbisoftGameLauncher", "Uplay" };
+        foreach (string name in ubiNames) {
+            try {
+                Process[] procs = Process.GetProcessesByName(name);
+                foreach (var p in procs) {
+                    try {
+                        IntPtr hWnd = p.MainWindowHandle;
+                        if (hWnd != IntPtr.Zero && IsWindowStillVisible(hWnd)) {
+                            return hWnd;
+                        }
+                    } catch {}
+                }
+            } catch {}
+        }
+        return IntPtr.Zero;
+    }
+
+    public static void SendCtrlVAndEnter(IntPtr hWnd, bool pressTabFirst) {
+        if (hWnd == IntPtr.Zero) return;
+        try {
+            ForceForegroundWindow(hWnd);
+            Thread.Sleep(150);
+
+            if (pressTabFirst) {
+                keybd_event(VK_TAB, 0, 0, UIntPtr.Zero);
+                Thread.Sleep(30);
+                keybd_event(VK_TAB, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+                Thread.Sleep(120);
+            }
+
+            // Ctrl+A (clear any partial text in the password field)
+            keybd_event(VK_CONTROL, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_A, 0, 0, UIntPtr.Zero);
+            Thread.Sleep(20);
+            keybd_event(VK_A, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            Thread.Sleep(50);
+
+            // Ctrl+V (paste decrypted password from clipboard)
+            keybd_event(VK_CONTROL, 0, 0, UIntPtr.Zero);
+            keybd_event(VK_V, 0, 0, UIntPtr.Zero);
+            Thread.Sleep(30);
+            keybd_event(VK_V, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+            Thread.Sleep(140);
+
+            // Enter (submit Ubisoft Connect password prompt)
+            keybd_event(VK_RETURN, 0, 0, UIntPtr.Zero);
+            Thread.Sleep(30);
+            keybd_event(VK_RETURN, 0, KEYEVENTF_KEYUP, UIntPtr.Zero);
+        } catch {}
+    }
 }
 
 // Native ROG Ally Hardware Button Listener (VID_0B05 & PID_1ABE / PID_1B4C & MI_02&COL01)
@@ -1127,6 +1211,142 @@ function Apply-TdpLimits([int]$w, [string]$prof) {
     $global:lastTdpApplyTime = [Environment]::TickCount
 }
 
+$ubisoftVaultFile = Join-Path $allyUserDir "ubisoft-vault.dat"
+$global:ubiWatcherRunspace = $null
+
+function Save-UbisoftPassword([string]$base64Pwd) {
+    try {
+        if ([string]::IsNullOrWhiteSpace($base64Pwd)) {
+            if (Test-Path $ubisoftVaultFile) {
+                Remove-Item $ubisoftVaultFile -Force -ErrorAction SilentlyContinue
+            }
+            return $true
+        }
+        $bytes = [System.Convert]::FromBase64String($base64Pwd)
+        $plain = [System.Text.Encoding]::UTF8.GetString($bytes)
+        if ([string]::IsNullOrEmpty($plain)) {
+            if (Test-Path $ubisoftVaultFile) {
+                Remove-Item $ubisoftVaultFile -Force -ErrorAction SilentlyContinue
+            }
+            return $true
+        }
+        $sec = ConvertTo-SecureString -String $plain -AsPlainText -Force
+        $enc = ConvertFrom-SecureString -SecureString $sec
+        [System.IO.File]::WriteAllText($ubisoftVaultFile, $enc, [System.Text.Encoding]::UTF8)
+        return $true
+    } catch {
+        return $false
+    }
+}
+
+function Get-PlainUbisoftPassword {
+    if (-not (Test-Path $ubisoftVaultFile)) { return $null }
+    try {
+        $enc = [System.IO.File]::ReadAllText($ubisoftVaultFile, [System.Text.Encoding]::UTF8).Trim()
+        if ([string]::IsNullOrWhiteSpace($enc)) { return $null }
+        $sec = ConvertTo-SecureString -String $enc -ErrorAction Stop
+        $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+        try {
+            return [System.Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+        } finally {
+            [System.Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+        }
+    } catch {
+        return $null
+    }
+}
+
+function Start-UbisoftAutoFillWatcher {
+    $plainPwd = Get-PlainUbisoftPassword
+    if ([string]::IsNullOrEmpty($plainPwd)) { return }
+
+    # 1. Immediately pre-load into Windows Clipboard so manual paste is also instant
+    try {
+        Set-Clipboard -Value $plainPwd -ErrorAction SilentlyContinue
+    } catch {}
+
+    # 2. Dispose any previous watcher runspace
+    try {
+        if ($global:ubiWatcherRunspace) {
+            $global:ubiWatcherRunspace.CloseAsync()
+            $global:ubiWatcherRunspace = $null
+        }
+    } catch {}
+
+    # 3. Spawn background STA Runspace that watches for Ubisoft Connect (upc.exe) popup for 90s and auto-fills it
+    try {
+        $rs = [runspacefactory]::CreateRunspace()
+        $rs.ApartmentState = "STA"
+        $rs.ThreadOptions = "ReuseThread"
+        $rs.Open()
+        $rs.SessionStateProxy.SetVariable("plainPwd", $plainPwd)
+        $rs.SessionStateProxy.SetVariable("dllPath", $compiledDllPath)
+
+        $ps = [powershell]::Create()
+        $ps.Runspace = $rs
+        [void]$ps.AddScript({
+            try {
+                if (Test-Path $dllPath) {
+                    [System.Reflection.Assembly]::LoadFrom($dllPath) | Out-Null
+                }
+            } catch {}
+            try {
+                Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms -ErrorAction SilentlyContinue
+            } catch {}
+
+            try {
+                [System.Windows.Forms.Clipboard]::SetText($plainPwd)
+            } catch {}
+
+            $filledHwnds = New-Object 'System.Collections.Generic.HashSet[IntPtr]'
+            $startTime = [Environment]::TickCount
+
+            while (([Environment]::TickCount - $startTime) -lt 90000) {
+                Start-Sleep -Milliseconds 500
+                try {
+                    $hwnd = [ProcessHelper]::FindUbisoftPopupWindow()
+                    if ($hwnd -ne [IntPtr]::Zero -and -not $filledHwnds.Contains($hwnd)) {
+                        # Wait 1.5s for Ubisoft Connect CEF dialog to finish rendering the password input
+                        Start-Sleep -Milliseconds 1500
+                        if (-not [ProcessHelper]::IsWindowStillVisible($hwnd)) { continue }
+
+                        try { [System.Windows.Forms.Clipboard]::SetText($plainPwd) } catch {}
+
+                        # Try UI Automation first to explicitly focus the <input type="password"> element
+                        try {
+                            $rootEl = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+                            if ($rootEl) {
+                                $pwdCond = New-Object System.Windows.Automation.PropertyCondition(
+                                    [System.Windows.Automation.AutomationElement]::IsPasswordProperty, $true
+                                )
+                                $pwdEl = $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $pwdCond)
+                                if ($pwdEl) {
+                                    $pwdEl.SetFocus()
+                                    Start-Sleep -Milliseconds 120
+                                }
+                            }
+                        } catch {}
+
+                        # Attempt 1: Paste password (Ctrl+A, Ctrl+V) and press Enter directly
+                        [ProcessHelper]::SendCtrlVAndEnter($hwnd, $false)
+
+                        # Wait 3.2s; if the exact same prompt window is still open, retry once with Tab + Ctrl+V + Enter
+                        Start-Sleep -Milliseconds 3200
+                        if ([ProcessHelper]::IsWindowStillVisible($hwnd)) {
+                            try { [System.Windows.Forms.Clipboard]::SetText($plainPwd) } catch {}
+                            [ProcessHelper]::SendCtrlVAndEnter($hwnd, $true)
+                        }
+
+                        [void]$filledHwnds.Add($hwnd)
+                    }
+                } catch {}
+            }
+        })
+        [void]$ps.BeginInvoke()
+        $global:ubiWatcherRunspace = $rs
+    } catch {}
+}
+
 function Get-FseStatusObject {
     $apiAvail = [WindowsFseNative]::IsApiAvailable()
     $fseActive = [WindowsFseNative]::IsActive()
@@ -1204,6 +1424,15 @@ while ($true) {
 
         "SWEEP_POPUPS" {
             [ProcessHelper]::SweepStorePopups()
+        }
+
+        "SET_UBI_PASS" {
+            $b64 = if ($parts.Length -gt 1) { $parts[1] } else { "" }
+            [void](Save-UbisoftPassword $b64)
+        }
+
+        "ARM_UBI_AUTOLOGIN" {
+            Start-UbisoftAutoFillWatcher
         }
 
         "REAPPLY_TDP" {
@@ -1342,6 +1571,7 @@ while ($true) {
                 fseHomeRegistered = $fseStatus.isAllyDeckRegistered
                 fseStartupEnabled = $fseStatus.startupToGamingHome
                 fseCurrentHomeApp = $fseStatus.currentHomeApp
+                ubisoftVaultConfigured = (Test-Path $ubisoftVaultFile)
             }
 
             [Console]::Out.WriteLine("TELEMETRY:" + ($data | ConvertTo-Json -Compress))
