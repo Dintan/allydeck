@@ -42,7 +42,7 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
   const supportsBrightness = hardware.supportsBrightness !== false && hardware.deviceKind !== 'desktop';
 
   // Build active navigation rows dynamically
-  // Row IDs: 'tdpMode', 'tdpWatts', 'refresh', 'brightness', 'volume', 'fullscreen'
+  // Row IDs: 'tdpMode', 'tdpWatts', 'refresh', 'brightness', 'volume', 'power', 'fullscreen'
   const activeRows: string[] = [];
   if (supportsTdp) {
     activeRows.push('tdpMode');
@@ -53,10 +53,15 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
     activeRows.push('brightness');
   }
   activeRows.push('volume');
+  if (onSwitchToDesktop || onSystemPower) {
+    activeRows.push('power');
+  }
   activeRows.push('fullscreen');
 
   const [focusedIndex, setFocusedIndex] = useState<number>(0);
+  const [powerColIndex, setPowerColIndex] = useState<number>(0);
   const focusedIndexRef = React.useRef(0);
+  const powerColIndexRef = React.useRef(0);
   const hardwareRef = React.useRef(hardware);
   const activeRowsRef = React.useRef(activeRows);
   activeRowsRef.current = activeRows;
@@ -68,12 +73,18 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
     onSetVolume,
     onSetBrightness,
     onToggleFullscreen,
+    onSwitchToDesktop,
+    onSystemPower,
     onClose,
   });
 
   useEffect(() => {
     focusedIndexRef.current = focusedIndex;
   }, [focusedIndex]);
+
+  useEffect(() => {
+    powerColIndexRef.current = powerColIndex;
+  }, [powerColIndex]);
 
   useEffect(() => {
     hardwareRef.current = hardware;
@@ -87,14 +98,18 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
       onSetVolume,
       onSetBrightness,
       onToggleFullscreen,
+      onSwitchToDesktop,
+      onSystemPower,
       onClose,
     };
-  }, [onSetTdpProfile, onSetTdpWatts, onSetRefreshRate, onSetVolume, onSetBrightness, onToggleFullscreen, onClose]);
+  }, [onSetTdpProfile, onSetTdpWatts, onSetRefreshRate, onSetVolume, onSetBrightness, onToggleFullscreen, onSwitchToDesktop, onSystemPower, onClose]);
 
   useEffect(() => {
     if (!isOpen) {
       setFocusedIndex(0);
+      setPowerColIndex(0);
       focusedIndexRef.current = 0;
+      powerColIndexRef.current = 0;
       return;
     }
     const currentRowName = activeRows[focusedIndex] || activeRows[0];
@@ -139,6 +154,11 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
     } else if (currentRowName === 'volume') {
       const delta = dir === 'left' ? -5 : 5;
       actions.onSetVolume(Math.max(0, Math.min(100, hw.volume + delta)));
+    } else if (currentRowName === 'power') {
+      const curCol = powerColIndexRef.current;
+      const nextCol = dir === 'left' ? Math.max(0, curCol - 1) : Math.min(3, curCol + 1);
+      powerColIndexRef.current = nextCol;
+      setPowerColIndex(nextCol);
     }
   };
 
@@ -157,6 +177,19 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
       // A toggles between the two supported rates
       soundEngine.playSelect();
       actions.onSetRefreshRate(hardwareRef.current.refreshRate >= 100 ? 60 : 120);
+    } else if (currentRowName === 'power') {
+      soundEngine.playSelect();
+      const col = powerColIndexRef.current;
+      actions.onClose();
+      if (col === 0 && actions.onSystemPower) {
+        actions.onSystemPower('sleep');
+      } else if (col === 1 && actions.onSwitchToDesktop) {
+        actions.onSwitchToDesktop();
+      } else if (col === 2 && actions.onSystemPower) {
+        actions.onSystemPower('restart');
+      } else if (col === 3 && actions.onSystemPower) {
+        actions.onSystemPower('shutdown');
+      }
     } else if (currentRowName === 'fullscreen') {
       soundEngine.playSelect();
       actions.onToggleFullscreen();
@@ -664,16 +697,21 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
         {/* Pinned Bottom Footer: Console Power Strip, Fullscreen Toggle & Gamepad Hints */}
         <div className="p-4 sm:p-5 pt-3.5 border-t border-white/[0.08] bg-[#090b10]/95 backdrop-blur-md shrink-0 space-y-2.5">
           {(onSwitchToDesktop || onSystemPower) && (
-            <div className="grid grid-cols-4 gap-1.5">
+            <div data-qam-row="power" className="grid grid-cols-4 gap-1.5">
               {onSystemPower && (
                 <button
                   type="button"
                   onClick={() => {
                     soundEngine.playSelect();
+                    setPowerColIndex(0);
                     onClose();
                     onSystemPower('sleep');
                   }}
-                  className="py-2 px-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-white/80 hover:text-white text-[11px] font-medium transition-all cursor-pointer text-center"
+                  className={`py-2 px-2 rounded-xl border text-[11px] transition-all cursor-pointer text-center ${
+                    currentRowName === 'power' && powerColIndex === 0
+                      ? 'ring-2 ring-white bg-white/[0.16] border-white/40 text-white font-semibold'
+                      : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-white/75 hover:text-white font-medium'
+                  }`}
                   title="Put system to sleep"
                 >
                   Sleep
@@ -684,10 +722,15 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
                   type="button"
                   onClick={() => {
                     soundEngine.playSelect();
+                    setPowerColIndex(1);
                     onClose();
                     onSwitchToDesktop();
                   }}
-                  className="py-2 px-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-white/80 hover:text-white text-[11px] font-medium transition-all cursor-pointer text-center"
+                  className={`py-2 px-2 rounded-xl border text-[11px] transition-all cursor-pointer text-center ${
+                    currentRowName === 'power' && powerColIndex === 1
+                      ? 'ring-2 ring-white bg-white/[0.16] border-white/40 text-white font-semibold'
+                      : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-white/75 hover:text-white font-medium'
+                  }`}
                   title="Exit FSE & switch to Windows Desktop"
                 >
                   Desktop
@@ -698,9 +741,15 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
                   type="button"
                   onClick={() => {
                     soundEngine.playSelect();
+                    setPowerColIndex(2);
+                    onClose();
                     onSystemPower('restart');
                   }}
-                  className="py-2 px-2 rounded-xl bg-white/[0.04] hover:bg-amber-500/20 border border-white/[0.08] hover:border-amber-500/35 text-white/80 hover:text-amber-300 text-[11px] font-medium transition-all cursor-pointer text-center"
+                  className={`py-2 px-2 rounded-xl border text-[11px] transition-all cursor-pointer text-center ${
+                    currentRowName === 'power' && powerColIndex === 2
+                      ? 'ring-2 ring-white bg-white/[0.16] border-white/40 text-white font-semibold'
+                      : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-white/75 hover:text-white font-medium'
+                  }`}
                   title="Restart Windows"
                 >
                   Restart
@@ -711,9 +760,15 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
                   type="button"
                   onClick={() => {
                     soundEngine.playSelect();
+                    setPowerColIndex(3);
+                    onClose();
                     onSystemPower('shutdown');
                   }}
-                  className="py-2 px-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 hover:text-rose-200 text-[11px] font-medium transition-all cursor-pointer text-center"
+                  className={`py-2 px-2 rounded-xl border text-[11px] transition-all cursor-pointer text-center ${
+                    currentRowName === 'power' && powerColIndex === 3
+                      ? 'ring-2 ring-white bg-white/[0.16] border-white/40 text-white font-semibold'
+                      : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-white/75 hover:text-white font-medium'
+                  }`}
                   title="Shut down system"
                 >
                   Shut Down
