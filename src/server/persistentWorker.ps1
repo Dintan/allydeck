@@ -5,7 +5,7 @@ $allyCacheDir = Join-Path $env:LOCALAPPDATA "AllyDeck"
 if (-not (Test-Path $allyCacheDir)) {
     New-Item -ItemType Directory -Path $allyCacheDir -Force -ErrorAction SilentlyContinue | Out-Null
 }
-$compiledDllPath = Join-Path $allyCacheDir "AllyDeckNative_v5.dll"
+$compiledDllPath = Join-Path $allyCacheDir "AllyDeckNative_v6.dll"
 
 $csharpSource = @"
 using System;
@@ -671,6 +671,11 @@ public static class ProcessHelper {
     [DllImport("user32.dll")]
     private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
+    private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
     private const uint KEYEVENTF_KEYUP = 0x0002;
     private const byte VK_TAB = 0x09;
     private const byte VK_RETURN = 0x0D;
@@ -692,20 +697,32 @@ public static class ProcessHelper {
 
     public static IntPtr FindUbisoftPopupWindow() {
         string[] ubiNames = new string[] { "upc", "UplayWebCore", "UbisoftGameLauncher", "Uplay" };
+        HashSet<uint> ubiPids = new HashSet<uint>();
         foreach (string name in ubiNames) {
             try {
                 Process[] procs = Process.GetProcessesByName(name);
                 foreach (var p in procs) {
-                    try {
-                        IntPtr hWnd = p.MainWindowHandle;
-                        if (hWnd != IntPtr.Zero && IsWindowStillVisible(hWnd)) {
-                            return hWnd;
-                        }
-                    } catch {}
+                    try { ubiPids.Add((uint)p.Id); } catch {}
                 }
             } catch {}
         }
-        return IntPtr.Zero;
+        if (ubiPids.Count == 0) return IntPtr.Zero;
+
+        IntPtr found = IntPtr.Zero;
+        EnumWindows((hWnd, lParam) => {
+            try {
+                if (!IsWindowStillVisible(hWnd)) return true;
+                uint pid = 0;
+                GetWindowThreadProcessId(hWnd, out pid);
+                if (ubiPids.Contains(pid)) {
+                    found = hWnd;
+                    return false;
+                }
+            } catch {}
+            return true;
+        }, IntPtr.Zero);
+
+        return found;
     }
 
     public static void SendCtrlVAndEnter(IntPtr hWnd, bool pressTabFirst) {
@@ -1260,12 +1277,7 @@ function Start-UbisoftAutoFillWatcher {
     $plainPwd = Get-PlainUbisoftPassword
     if ([string]::IsNullOrEmpty($plainPwd)) { return }
 
-    # 1. Immediately pre-load into Windows Clipboard so manual paste is also instant
-    try {
-        Set-Clipboard -Value $plainPwd -ErrorAction SilentlyContinue
-    } catch {}
-
-    # 2. Dispose any previous watcher runspace
+    # 1. Dispose any previous watcher runspace
     try {
         if ($global:ubiWatcherRunspace) {
             $global:ubiWatcherRunspace.CloseAsync()
@@ -1273,7 +1285,7 @@ function Start-UbisoftAutoFillWatcher {
         }
     } catch {}
 
-    # 3. Spawn background STA Runspace that watches for Ubisoft Connect (upc.exe) popup for 90s and auto-fills it
+    # 2. Spawn background STA Runspace that pre-loads Clipboard & watches for Ubisoft Connect popup for 90s
     try {
         $rs = [runspacefactory]::CreateRunspace()
         $rs.ApartmentState = "STA"
@@ -1306,35 +1318,32 @@ function Start-UbisoftAutoFillWatcher {
                 try {
                     $hwnd = [ProcessHelper]::FindUbisoftPopupWindow()
                     if ($hwnd -ne [IntPtr]::Zero -and -not $filledHwnds.Contains($hwnd)) {
-                        # Wait 1.5s for Ubisoft Connect CEF dialog to finish rendering the password input
-                        Start-Sleep -Milliseconds 1500
+                        # Wait 1.8s for Ubisoft Connect CEF dialog to finish rendering the password input
+                        Start-Sleep -Milliseconds 1800
                         if (-not [ProcessHelper]::IsWindowStillVisible($hwnd)) { continue }
 
-                        try { [System.Windows.Forms.Clipboard]::SetText($plainPwd) } catch {}
-
-                        # Try UI Automation first to explicitly focus the <input type="password"> element
-                        try {
-                            $rootEl = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
-                            if ($rootEl) {
-                                $pwdCond = New-Object System.Windows.Automation.PropertyCondition(
-                                    [System.Windows.Automation.AutomationElement]::IsPasswordProperty, $true
-                                )
-                                $pwdEl = $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $pwdCond)
-                                if ($pwdEl) {
-                                    $pwdEl.SetFocus()
-                                    Start-Sleep -Milliseconds 120
-                                }
-                            }
-                        } catch {}
-
-                        # Attempt 1: Paste password (Ctrl+A, Ctrl+V) and press Enter directly
-                        [ProcessHelper]::SendCtrlVAndEnter($hwnd, $false)
-
-                        # Wait 3.2s; if the exact same prompt window is still open, retry once with Tab + Ctrl+V + Enter
-                        Start-Sleep -Milliseconds 3200
-                        if ([ProcessHelper]::IsWindowStillVisible($hwnd)) {
+                        $tryTab = @($false, $true, $true)
+                        foreach ($useTab in $tryTab) {
+                            if (-not [ProcessHelper]::IsWindowStillVisible($hwnd)) { break }
                             try { [System.Windows.Forms.Clipboard]::SetText($plainPwd) } catch {}
-                            [ProcessHelper]::SendCtrlVAndEnter($hwnd, $true)
+
+                            # Try UI Automation first to explicitly focus the <input type="password"> element
+                            try {
+                                $rootEl = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
+                                if ($rootEl) {
+                                    $pwdCond = New-Object System.Windows.Automation.PropertyCondition(
+                                        [System.Windows.Automation.AutomationElement]::IsPasswordProperty, $true
+                                    )
+                                    $pwdEl = $rootEl.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $pwdCond)
+                                    if ($pwdEl) {
+                                        $pwdEl.SetFocus()
+                                        Start-Sleep -Milliseconds 120
+                                    }
+                                }
+                            } catch {}
+
+                            [ProcessHelper]::SendCtrlVAndEnter($hwnd, $useTab)
+                            Start-Sleep -Milliseconds 3000
                         }
 
                         [void]$filledHwnds.Add($hwnd)

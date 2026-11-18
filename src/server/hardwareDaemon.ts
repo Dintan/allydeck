@@ -66,6 +66,7 @@ class HardwareDaemon {
 
   private isReady: boolean = false;
   private isStarted: boolean = false;
+  private pendingCommands: string[] = [];
   private allyButtonListeners: Array<(button: 'HOME' | 'QAM') => void> = [];
   private lastAllyButtonEvent: { button: 'HOME' | 'QAM'; timestamp: number } | null = null;
 
@@ -158,6 +159,10 @@ class HardwareDaemon {
           if (trimmed === 'WORKER_READY') {
             this.isReady = true;
             this.pollTelemetry();
+            while (this.pendingCommands.length > 0) {
+              const queued = this.pendingCommands.shift();
+              if (queued) this.sendCommand(queued);
+            }
             continue;
           }
 
@@ -314,6 +319,7 @@ class HardwareDaemon {
   }
 
   public armUbisoftAutoLogin(): void {
+    this.ensureStarted();
     this.sendCommand('ARM_UBI_AUTOLOGIN');
   }
 
@@ -350,8 +356,13 @@ class HardwareDaemon {
   }
 
   private sendCommand(cmd: string): void {
-    if (this.process && this.process.stdin && !this.process.killed) {
+    if (this.isReady && this.process && this.process.stdin && !this.process.killed) {
       this.process.stdin.write(`${cmd}\n`);
+    } else if (!this.isReady) {
+      this.ensureStarted();
+      if (this.pendingCommands.length < 32) {
+        this.pendingCommands.push(cmd);
+      }
     }
   }
 
