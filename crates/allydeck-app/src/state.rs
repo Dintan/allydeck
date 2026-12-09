@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.9";
+pub const APP_VERSION: &str = "3.2.10";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -59,6 +59,7 @@ pub struct DeckState {
     pub is_scanning: Signal<bool>,
     pub scan_status: Signal<String>,
     pub toast: Signal<Option<String>>,
+    pub toast_seq: Signal<u64>,
     pub tdp_profile: Signal<String>,
     pub tdp_watts: Signal<u32>,
     pub main_hwnd: Signal<Option<isize>>,
@@ -105,6 +106,7 @@ impl DeckState {
             is_scanning: Signal::new(false),
             scan_status: Signal::new(String::new()),
             toast: Signal::new(None),
+            toast_seq: Signal::new(0),
             tdp_profile: Signal::new("performance".to_string()),
             tdp_watts: Signal::new(15),
             main_hwnd: Signal::new(main_hwnd),
@@ -159,14 +161,9 @@ impl DeckState {
 
     pub fn notify(&mut self, msg: impl Into<String>) {
         let text = msg.into();
-        self.toast.set(Some(text.clone()));
-        let mut toast_sig = self.toast;
-        spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-            if toast_sig.read().as_deref() == Some(text.as_str()) {
-                toast_sig.set(None);
-            }
-        });
+        let next_seq = self.toast_seq.read().wrapping_add(1);
+        self.toast_seq.set(next_seq);
+        self.toast.set(Some(text));
     }
 
     pub fn filtered_games(&self) -> Vec<Game> {

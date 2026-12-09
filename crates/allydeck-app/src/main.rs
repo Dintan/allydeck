@@ -1023,6 +1023,22 @@ fn App() -> Element {
         }));
     }
 
+    // Auto-dismiss toast notifications from the persistent root App scope
+    // (child modal scopes can unmount/re-render and cancel component-local spawns)
+    use_effect(move || {
+        let seq = *state.toast_seq.read();
+        if seq == 0 {
+            return;
+        }
+        let mut st = state;
+        spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            if *st.toast_seq.read() == seq {
+                st.toast.set(None);
+            }
+        });
+    });
+
     // Two-Layer Ambient Backdrop Crossfade updater
     {
         let next_bg = backdrop_url.clone();
@@ -1539,7 +1555,12 @@ fn App() -> Element {
             }
 
             if let Some(msg) = toast {
-                div { class: "toast-banner", "{msg}" }
+                div {
+                    class: "toast-banner",
+                    style: "cursor:pointer;",
+                    onclick: move |_| state.toast.set(None),
+                    "{msg}"
+                }
             }
         }
     }
