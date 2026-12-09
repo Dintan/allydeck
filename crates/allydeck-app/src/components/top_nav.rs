@@ -1,3 +1,6 @@
+use crate::components::icons::{
+    IconBattery, IconKeyboard, IconPlus, IconSearch, IconSettings, IconSliders, IconSort, IconX,
+};
 use crate::state::{ActiveOverlay, DeckState, APP_VERSION};
 use allydeck_core::hardware::dialogs::pick_executable;
 use allydeck_core::storage::{create_manual_game, save_games};
@@ -13,9 +16,36 @@ const TABS: &[(&str, &str)] = &[
     ("sideload", "Local"),
 ];
 
+fn current_clock_string() -> String {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::SystemInformation::GetLocalTime;
+        let st = unsafe { GetLocalTime() };
+        let hour12 = match st.wHour % 12 {
+            0 => 12,
+            h => h,
+        };
+        let suffix = if st.wHour >= 12 { "PM" } else { "AM" };
+        return format!("{hour12}:{:02} {suffix}", st.wMinute);
+    }
+    #[cfg(not(windows))]
+    String::new()
+}
+
 #[component]
 pub fn TopNav(total_visible: usize) -> Element {
     let mut state = use_context::<DeckState>();
+    let mut clock = use_signal(current_clock_string);
+
+    use_effect(move || {
+        spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+                clock.set(current_clock_string());
+            }
+        });
+    });
+
     let telemetry = state.telemetry.read().clone();
     let active_filter = state.filter.read().clone();
     let search = state.search_query.read().clone();
@@ -71,6 +101,7 @@ pub fn TopNav(total_visible: usize) -> Element {
 
             div { class: "rail-right",
                 div { class: "search-box",
+                    span { style: "color:var(--muted);display:inline-flex;", IconSearch { size: 13 } }
                     input {
                         class: "search-input",
                         r#type: "text",
@@ -90,7 +121,7 @@ pub fn TopNav(total_visible: usize) -> Element {
                                 state.search_query.set(String::new());
                                 state.focused_index.set(0);
                             },
-                            "✕"
+                            IconX { size: 13 }
                         }
                     } else {
                         button {
@@ -98,7 +129,7 @@ pub fn TopNav(total_visible: usize) -> Element {
                             style: "width:22px;height:22px;border:none;background:transparent;",
                             title: "On-screen keyboard",
                             onclick: move |_| state.overlay.set(ActiveOverlay::Keyboard),
-                            "⌨"
+                            IconKeyboard { size: 14 }
                         }
                     }
                 }
@@ -116,7 +147,8 @@ pub fn TopNav(total_visible: usize) -> Element {
                         state.sort_order.set(next.to_string());
                         state.focused_index.set(0);
                     },
-                    span { "↕ {sort_label}" }
+                    IconSort { size: 13 }
+                    span { "{sort_label}" }
                 }
 
                 button {
@@ -124,7 +156,7 @@ pub fn TopNav(total_visible: usize) -> Element {
                     title: "Add local executable (.exe, .lnk, .iso)",
                     onclick: move |_| {
                         let hwnd = *state.main_hwnd.read();
-                        let mut st = state.clone();
+                        let mut st = state;
                         spawn(async move {
                             let picked = tokio::task::spawn_blocking(move || pick_executable(hwnd))
                                 .await
@@ -145,7 +177,7 @@ pub fn TopNav(total_visible: usize) -> Element {
                             }
                         });
                     },
-                    span { style: "color: var(--emerald); font-weight: 700;", "+" }
+                    span { style: "color:var(--emerald);display:inline-flex;", IconPlus { size: 14 } }
                     span { "Add game" }
                 }
 
@@ -155,16 +187,26 @@ pub fn TopNav(total_visible: usize) -> Element {
                     }
                     if telemetry.has_battery {
                         if telemetry.is_charging {
-                            span { class: "bat-charging", "⚡ {telemetry.battery_percent}%" }
+                            span { class: "bat-charging", style: "display:inline-flex;align-items:center;gap:4px;",
+                                IconBattery { size: 14, charging: true }
+                                "{telemetry.battery_percent}%"
+                            }
                         } else if telemetry.battery_percent <= 15 {
-                            span { class: "bat-low", "{telemetry.battery_percent}%" }
+                            span { class: "bat-low", style: "display:inline-flex;align-items:center;gap:4px;",
+                                IconBattery { size: 14, charging: false }
+                                "{telemetry.battery_percent}%"
+                            }
                         } else {
-                            span { "{telemetry.battery_percent}%" }
+                            span { style: "display:inline-flex;align-items:center;gap:4px;",
+                                IconBattery { size: 14, charging: false }
+                                "{telemetry.battery_percent}%"
+                            }
                         }
                     }
                     if telemetry.supports_tdp {
-                        span { style: "color: var(--muted);", "{state.tdp_watts}W" }
+                        span { style: "color:var(--muted);", "{state.tdp_watts}W" }
                     }
+                    span { style: "color:var(--ivory);font-weight:600;", "{clock}" }
                 }
 
                 button {
@@ -178,7 +220,8 @@ pub fn TopNav(total_visible: usize) -> Element {
                         };
                         state.overlay.set(next);
                     },
-                    "QAM"
+                    IconSliders { size: 14 }
+                    span { "QAM" }
                 }
 
                 button {
@@ -192,7 +235,7 @@ pub fn TopNav(total_visible: usize) -> Element {
                         };
                         state.overlay.set(next);
                     },
-                    "⚙"
+                    IconSettings { size: 15 }
                 }
             }
         }

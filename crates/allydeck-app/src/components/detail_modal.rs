@@ -1,4 +1,5 @@
 use crate::components::hero_stage::launch_game_action;
+use crate::components::icons::{IconPlay, IconUpload, IconX};
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::hardware::dialogs::{pick_executable, pick_image};
 use allydeck_core::metadata::{
@@ -19,7 +20,6 @@ pub fn DetailModal() -> Element {
         return rsx! {};
     };
 
-    let mut active_tab = use_signal(|| "overview".to_string());
     let mut art_slot = use_signal(|| "cover".to_string());
     let mut search_title = use_signal(|| game.title.clone());
     let mut custom_url = use_signal(String::new);
@@ -36,7 +36,7 @@ pub fn DetailModal() -> Element {
     let mut edit_exe = use_signal(|| game.executable_path.clone().unwrap_or_default());
     let mut edit_uri = use_signal(|| game.launch_uri.clone());
 
-    let cur_tab = active_tab.read().clone();
+    let cur_tab = state.detail_tab.read().clone();
     let cur_slot = art_slot.read().clone();
 
     let run_art_search = {
@@ -112,14 +112,15 @@ pub fn DetailModal() -> Element {
                             class: "btn-primary btn-sm",
                             onclick: move |_| {
                                 state.overlay.set(ActiveOverlay::None);
-                                launch_game_action(state.clone(), g_play.clone());
+                                launch_game_action(state, g_play.clone());
                             },
-                            "▶ Play"
+                            IconPlay { size: 13 }
+                            span { "Play" }
                         }
                         button {
                             class: "icon-btn",
                             onclick: move |_| state.overlay.set(ActiveOverlay::None),
-                            "✕"
+                            IconX { size: 15 }
                         }
                     }
                 }
@@ -141,8 +142,8 @@ pub fn DetailModal() -> Element {
                                         key: "{id}",
                                         class: if active { "seg-btn active" } else { "seg-btn" },
                                         onclick: move |_| {
-                                            active_tab.set(tid.clone());
-                                            if tid == "artwork" && art_results.read().is_none() {
+                                            state.detail_tab.set(tid.clone());
+                                            if (tid == "artwork" || tid == "metadata") && art_results.read().is_none() {
                                                 run_search_clone();
                                             }
                                         },
@@ -278,7 +279,8 @@ pub fn DetailModal() -> Element {
                                             });
                                         }
                                     },
-                                    "Upload file"
+                                    IconUpload { size: 13 }
+                                    span { "Upload file" }
                                 }
                                 button {
                                     class: "btn-secondary btn-sm",
@@ -379,8 +381,57 @@ pub fn DetailModal() -> Element {
                         }
                     }
 
-                    // TAB 3: METADATA
+                    // TAB 3: METADATA (Multi-Source Candidates + Manual Editor)
                     if cur_tab == "metadata" {
+                        if let Some(ref res) = *art_results.read() {
+                            if !res.candidates.is_empty() {
+                                div { class: "card-block",
+                                    span { style: "font-size:13px;font-weight:600;", "Matched store metadata (click to apply)" }
+                                    for cand in res.candidates.iter().take(4) {
+                                        {
+                                            let c = cand.clone();
+                                            let g = game.clone();
+                                            let sub = format!(
+                                                "{} — {}",
+                                                c.provider,
+                                                c.developer.clone().unwrap_or_else(|| "Unknown studio".to_string())
+                                            );
+                                            rsx! {
+                                                div {
+                                                    class: "row-between",
+                                                    style: "padding:9px 11px;border-radius:8px;background:rgba(0,0,0,0.3);border:1px solid var(--hairline);cursor:pointer;",
+                                                    onclick: move |_| {
+                                                        let mut updated = g.clone();
+                                                        updated.title = c.title.clone();
+                                                        if c.developer.is_some() { updated.developer = c.developer.clone(); }
+                                                        if c.publisher.is_some() { updated.publisher = c.publisher.clone(); }
+                                                        if c.summary.is_some() { updated.summary = c.summary.clone(); }
+                                                        if c.release_date.is_some() { updated.release_date = c.release_date.clone(); }
+                                                        if c.rating.is_some() { updated.rating = c.rating; updated.rating_desc = c.rating_desc.clone(); }
+                                                        if c.genres.is_some() { updated.genres = c.genres.clone(); }
+                                                        if updated.cover_url.is_none() { updated.cover_url = c.cover_url.clone(); }
+                                                        if updated.hero_url.is_none() { updated.hero_url = c.hero_url.clone(); }
+                                                        if updated.logo_url.is_none() { updated.logo_url = c.logo_url.clone(); }
+                                                        edit_title.set(updated.title.clone());
+                                                        edit_dev.set(updated.developer.clone().unwrap_or_default());
+                                                        edit_pub.set(updated.publisher.clone().unwrap_or_default());
+                                                        edit_summary.set(updated.summary.clone().unwrap_or_default());
+                                                        state.update_game(updated);
+                                                        state.notify(format!("Applied {} metadata", c.provider));
+                                                    },
+                                                    div {
+                                                        div { style: "font-size:13px;font-weight:600;", "{c.title}" }
+                                                        div { style: "font-size:11.5px;color:var(--muted);", "{sub}" }
+                                                    }
+                                                    span { style: "font-size:12px;color:var(--cobalt);font-weight:600;", "Apply" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         div { class: "card-block",
                             span { style: "font-size:12.5px;color:var(--muted);", "Title" }
                             input { class: "text-input", value: "{edit_title}", oninput: move |ev| edit_title.set(ev.value()) }

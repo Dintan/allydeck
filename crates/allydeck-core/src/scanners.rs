@@ -438,6 +438,27 @@ pub async fn scan_real_epic_games(custom_paths: &[String]) -> Vec<Game> {
         }
     }
 
+    // Cross-reference Epic's LauncherInstalled.dat for the live InstallLocation (handles moved games)
+    let mut epic_live_paths: HashMap<String, String> = HashMap::new();
+    let installed_dat = Path::new(r"C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat");
+    if let Ok(raw) = std::fs::read_to_string(installed_dat) {
+        if let Ok(j) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(list) = j.get("InstallationList").and_then(|v| v.as_array()) {
+                for item in list {
+                    if let (Some(app), Some(loc)) = (
+                        item.get("AppName").and_then(|v| v.as_str()),
+                        item.get("InstallLocation").and_then(|v| v.as_str()),
+                    ) {
+                        let norm = unescape_vdf_path(loc);
+                        if !norm.is_empty() && Path::new(&norm).exists() {
+                            epic_live_paths.insert(app.to_string(), norm);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let mut seen = HashSet::new();
     for dir in manifest_dirs {
         let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -464,11 +485,25 @@ pub async fn scan_real_epic_games(custom_paths: &[String]) -> Vec<Game> {
                 .and_then(|v| v.as_str())
                 .unwrap_or(&app_name)
                 .to_string();
-            let install_loc = json
+            let raw_install_loc = json
                 .get("InstallLocation")
                 .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
+                .unwrap_or("");
+            let mut install_loc = epic_live_paths
+                .get(&app_name)
+                .cloned()
+                .unwrap_or_else(|| unescape_vdf_path(raw_install_loc));
+            // If Epic manifest points to a drive where the folder no longer exists, check other mounted drives
+            if !install_loc.is_empty() && !Path::new(&install_loc).exists() && install_loc.len() > 3 {
+                let rel = install_loc[3..].trim_start_matches('\\');
+                for d in get_mounted_drives() {
+                    let cand = Path::new(&d.root).join(rel);
+                    if cand.exists() {
+                        install_loc = cand.to_string_lossy().to_string();
+                        break;
+                    }
+                }
+            }
             let launch_exe = json
                 .get("LaunchExecutable")
                 .and_then(|v| v.as_str())

@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.0.0";
+pub const APP_VERSION: &str = "3.1.0";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -46,6 +46,10 @@ pub struct DeckState {
     pub tdp_profile: Signal<String>,
     pub tdp_watts: Signal<u32>,
     pub main_hwnd: Signal<Option<isize>>,
+    pub qam_row: Signal<usize>,
+    pub settings_tab: Signal<String>,
+    pub detail_tab: Signal<String>,
+    pub kbd_pos: Signal<(usize, usize)>,
 }
 
 impl DeckState {
@@ -74,15 +78,15 @@ impl DeckState {
             tdp_profile: Signal::new("performance".to_string()),
             tdp_watts: Signal::new(15),
             main_hwnd: Signal::new(main_hwnd),
+            qam_row: Signal::new(0),
+            settings_tab: Signal::new("display".to_string()),
+            detail_tab: Signal::new("overview".to_string()),
+            kbd_pos: Signal::new((1, 0)),
         }
     }
 
     pub fn hw(&self) -> Arc<HardwareManager> {
         self.hw.read().clone()
-    }
-
-    pub fn persist_games(&self) {
-        save_games(&self.games.read());
     }
 
     pub fn persist_settings(&self) {

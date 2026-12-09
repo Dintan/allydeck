@@ -1,4 +1,5 @@
 use crate::components::game_dock::trigger_library_scan;
+use crate::components::icons::{IconCheck, IconDrive, IconPlus, IconX};
 use crate::state::{ActiveOverlay, DeckState, APP_VERSION};
 use allydeck_core::hardware::dialogs::{pick_executable, pick_folder};
 use allydeck_core::hardware::fse::manage_fse_home;
@@ -9,7 +10,6 @@ use dioxus::prelude::*;
 #[component]
 pub fn SettingsDrawer() -> Element {
     let mut state = use_context::<DeckState>();
-    let mut tab = use_signal(|| "display".to_string());
     let mut ubi_pwd = use_signal(String::new);
     let mut fse_busy = use_signal(|| false);
     let mut fse_msg = use_signal(|| Option::<String>::None);
@@ -20,7 +20,7 @@ pub fn SettingsDrawer() -> Element {
     let is_scanning = *state.is_scanning.read();
     let scan_status = state.scan_status.read().clone();
 
-    let cur_tab = tab.read().clone();
+    let cur_tab = state.settings_tab.read().clone();
 
     rsx! {
         div {
@@ -41,7 +41,7 @@ pub fn SettingsDrawer() -> Element {
                     button {
                         class: "icon-btn",
                         onclick: move |_| state.overlay.set(ActiveOverlay::None),
-                        "✕"
+                        IconX { size: 15 }
                     }
                 }
 
@@ -61,7 +61,7 @@ pub fn SettingsDrawer() -> Element {
                                     button {
                                         key: "{id}",
                                         class: if active { "seg-btn active" } else { "seg-btn" },
-                                        onclick: move |_| tab.set(tid.clone()),
+                                        onclick: move |_| state.settings_tab.set(tid.clone()),
                                         "{label}"
                                     }
                                 }
@@ -207,12 +207,18 @@ pub fn SettingsDrawer() -> Element {
                                                 }
                                                 state.persist_settings();
                                             },
-                                            div { style: "display:flex;align-items:center;gap:10px;",
+                                            div { style: "display:flex;align-items:center;gap:8px;",
+                                                span { style: "color:var(--muted);display:inline-flex;", IconDrive { size: 14 } }
                                                 span { class: "tabular", style: "font-weight:600;font-size:13px;", "Drive {root}" }
                                                 span { class: "tabular", style: "font-size:11.5px;color:var(--muted);", "{free_str}" }
                                             }
-                                            span { style: if selected { "color:var(--cobalt);font-weight:700;" } else { "color:var(--muted);" },
-                                                if selected { "✓ Scan" } else { "Off" }
+                                            span { style: if selected { "color:var(--cobalt);font-weight:700;display:inline-flex;align-items:center;gap:4px;font-size:12px;" } else { "color:var(--muted);font-size:12px;" },
+                                                if selected {
+                                                    IconCheck { size: 13 }
+                                                    "Scan"
+                                                } else {
+                                                    "Off"
+                                                }
                                             }
                                         }
                                     }
@@ -271,7 +277,7 @@ pub fn SettingsDrawer() -> Element {
                                                     state.settings.write().scanner.custom_folders_to_scan.retain(|x| x != &f_rem);
                                                     state.persist_settings();
                                                 },
-                                                "✕"
+                                                IconX { size: 13 }
                                             }
                                         }
                                     }
@@ -302,7 +308,8 @@ pub fn SettingsDrawer() -> Element {
                                         }
                                     });
                                 },
-                                "+ Import standalone executable"
+                                IconPlus { size: 13 }
+                                span { "Import standalone executable" }
                             }
                         }
                     }

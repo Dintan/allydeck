@@ -1,3 +1,4 @@
+use crate::components::icons::IconX;
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::hardware::power::system_power;
 use dioxus::prelude::*;
@@ -8,6 +9,7 @@ pub fn QamDrawer() -> Element {
     let telemetry = state.telemetry.read().clone();
     let active_prof = state.tdp_profile.read().clone();
     let active_watts = *state.tdp_watts.read();
+    let qam_row = *state.qam_row.read();
 
     let mut apply_tdp = move |prof: &'static str, watts: u32| {
         state.tdp_profile.set(prof.to_string());
@@ -16,6 +18,14 @@ pub fn QamDrawer() -> Element {
         spawn(async move {
             let _ = tokio::task::spawn_blocking(move || hw.set_tdp(prof, watts)).await;
         });
+    };
+
+    let row_border = |idx: usize| -> &'static str {
+        if qam_row == idx {
+            "border-color: var(--cobalt); box-shadow: 0 0 0 1px var(--cobalt-glow);"
+        } else {
+            ""
+        }
     };
 
     rsx! {
@@ -36,7 +46,7 @@ pub fn QamDrawer() -> Element {
                     button {
                         class: "icon-btn",
                         onclick: move |_| state.overlay.set(ActiveOverlay::None),
-                        "✕"
+                        IconX { size: 15 }
                     }
                 }
 
@@ -46,7 +56,10 @@ pub fn QamDrawer() -> Element {
                         div { class: "row-between",
                             span { style: "font-size:12px;color:var(--muted);", "Live telemetry" }
                             if telemetry.acpi_active && telemetry.supports_tdp {
-                                span { style: "font-size:11.5px;color:var(--emerald);font-weight:600;", "● Direct ACPI" }
+                                span { style: "font-size:11.5px;color:var(--emerald);font-weight:600;display:inline-flex;align-items:center;gap:6px;",
+                                    span { class: "live-dot" }
+                                    "Direct ACPI"
+                                }
                             }
                         }
                         div { style: "display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;",
@@ -65,9 +78,9 @@ pub fn QamDrawer() -> Element {
                         }
                     }
 
-                    // TDP Profiles
+                    // Row 0: TDP Profiles
                     if telemetry.supports_tdp {
-                        div { class: "card-block",
+                        div { class: "card-block", style: "{row_border(0)}",
                             div { class: "row-between",
                                 span { style: "font-size:13px;font-weight:600;", "Operating mode" }
                                 span { class: "tabular", style: "font-size:12.5px;font-weight:700;color:#93c5fd;", "{active_watts}W" }
@@ -113,8 +126,8 @@ pub fn QamDrawer() -> Element {
                         }
                     }
 
-                    // Refresh Rate
-                    div { class: "card-block",
+                    // Row 1: Refresh Rate
+                    div { class: "card-block", style: "{row_border(1)}",
                         div { class: "row-between",
                             span { style: "font-size:13px;font-weight:600;", "Refresh rate" }
                             span { class: "tabular", style: "font-size:12px;color:var(--muted);", "{telemetry.refresh_rate} Hz" }
@@ -143,8 +156,8 @@ pub fn QamDrawer() -> Element {
                         }
                     }
 
-                    // Volume & Brightness
-                    div { class: "card-block",
+                    // Row 2: Volume
+                    div { class: "card-block", style: "{row_border(2)}",
                         div { class: "row-between",
                             span { style: "font-size:13px;font-weight:600;", "Volume" }
                             span { class: "tabular", style: "font-size:12px;color:var(--muted);", "{telemetry.volume}%" }
@@ -162,9 +175,12 @@ pub fn QamDrawer() -> Element {
                                 }
                             }
                         }
+                    }
 
-                        if telemetry.supports_brightness {
-                            div { class: "row-between", style: "margin-top:6px;",
+                    // Row 3: Brightness
+                    if telemetry.supports_brightness {
+                        div { class: "card-block", style: "{row_border(3)}",
+                            div { class: "row-between",
                                 span { style: "font-size:13px;font-weight:600;", "Brightness" }
                                 span { class: "tabular", style: "font-size:12px;color:var(--muted);", "{telemetry.brightness}%" }
                             }

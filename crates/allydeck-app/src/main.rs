@@ -13,10 +13,11 @@ use components::detail_modal::DetailModal;
 use components::folder_picker::FolderPickerModal;
 use components::game_dock::{trigger_library_scan, GameDock};
 use components::hero_stage::{launch_game_action, HeroStage};
+use components::icons::{IconPlay, IconStop};
 use components::qam_drawer::QamDrawer;
 use components::settings_drawer::SettingsDrawer;
 use components::top_nav::TopNav;
-use components::virtual_keyboard::VirtualKeyboard;
+use components::virtual_keyboard::{VirtualKeyboard, KBD_ROWS};
 use dioxus::desktop::tao::window::Fullscreen;
 use dioxus::desktop::wry::http::Response as WryResponse;
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
@@ -319,14 +320,18 @@ fn App() -> Element {
         spawn_xinput_poller(move |ev| {
             let _ = tx.send(ev);
         });
-        let mut st = state.clone();
+        let mut st = state;
         spawn(async move {
             let tabs = ["all", "favorites", "steam", "epic", "xbox", "gog", "sideload"];
+            let settings_tabs = ["display", "storage", "stores", "system", "metadata"];
+            let detail_tabs = ["overview", "artwork", "metadata", "launch"];
             while let Some(ev) = rx.recv().await {
                 let cur_overlay = *st.overlay.read();
                 match ev {
                     GamepadEvent::Back => {
-                        if cur_overlay != ActiveOverlay::None {
+                        if cur_overlay == ActiveOverlay::FolderPicker {
+                            st.overlay.set(ActiveOverlay::Settings);
+                        } else if cur_overlay != ActiveOverlay::None {
                             st.overlay.set(ActiveOverlay::None);
                         }
                     }
@@ -345,6 +350,120 @@ fn App() -> Element {
                             ActiveOverlay::Settings
                         };
                         st.overlay.set(next);
+                    }
+                    // QAM Drawer XInput controls
+                    _ if cur_overlay == ActiveOverlay::Qam => {
+                        let row = *st.qam_row.read();
+                        match ev {
+                            GamepadEvent::Up => st.qam_row.set(row.saturating_sub(1)),
+                            GamepadEvent::Down => st.qam_row.set((row + 1).min(3)),
+                            GamepadEvent::Left | GamepadEvent::Right => {
+                                let delta: i32 = if ev == GamepadEvent::Right { 1 } else { -1 };
+                                match row {
+                                    0 => {
+                                        let cur = *st.tdp_watts.read() as i32;
+                                        let next = (cur + delta).clamp(7, 35) as u32;
+                                        st.tdp_profile.set("custom".to_string());
+                                        st.tdp_watts.set(next);
+                                        let hw = st.hw();
+                                        let _ = tokio::task::spawn_blocking(move || hw.set_tdp("custom", next)).await;
+                                    }
+                                    1 => {
+                                        let hz = if delta > 0 { 120 } else { 60 };
+                                        let hw = st.hw();
+                                        let _ = tokio::task::spawn_blocking(move || hw.set_refresh_rate(hz)).await;
+                                    }
+                                    2 => {
+                                        let cur = st.telemetry.read().volume as i32;
+                                        let next = (cur + delta * 5).clamp(0, 100) as u32;
+                                        st.hw().set_volume(next as f32);
+                                        st.telemetry.write().volume = next;
+                                    }
+                                    3 => {
+                                        let cur = st.telemetry.read().brightness as i32;
+                                        let next = (cur + delta * 5).clamp(5, 100) as u32;
+                                        st.hw().set_brightness(next);
+                                        st.telemetry.write().brightness = next;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    // Settings Drawer LB / RB tab cycling
+                    _ if cur_overlay == ActiveOverlay::Settings => {
+                        let cur = st.settings_tab.read().clone();
+                        let pos = settings_tabs.iter().position(|t| *t == cur).unwrap_or(0);
+                        match ev {
+                            GamepadEvent::PrevTab => {
+                                let next = if pos == 0 { settings_tabs.len() - 1 } else { pos - 1 };
+                                st.settings_tab.set(settings_tabs[next].to_string());
+                            }
+                            GamepadEvent::NextTab => {
+                                let next = (pos + 1) % settings_tabs.len();
+                                st.settings_tab.set(settings_tabs[next].to_string());
+                            }
+                            _ => {}
+                        }
+                    }
+                    // Detail Modal LB / RB tab cycling
+                    _ if cur_overlay == ActiveOverlay::Details => {
+                        let cur = st.detail_tab.read().clone();
+                        let pos = detail_tabs.iter().position(|t| *t == cur).unwrap_or(0);
+                        match ev {
+                            GamepadEvent::PrevTab => {
+                                let next = if pos == 0 { detail_tabs.len() - 1 } else { pos - 1 };
+                                st.detail_tab.set(detail_tabs[next].to_string());
+                            }
+                            GamepadEvent::NextTab => {
+                                let next = (pos + 1) % detail_tabs.len();
+                                st.detail_tab.set(detail_tabs[next].to_string());
+                            }
+                            _ => {}
+                        }
+                    }
+                    // Virtual Keyboard full D-Pad + A/X/Y navigation
+                    _ if cur_overlay == ActiveOverlay::Keyboard => {
+                        let (r, c) = *st.kbd_pos.read();
+                        match ev {
+                            GamepadEvent::Up => {
+                                let nr = r.saturating_sub(1);
+                                let nc = c.min(KBD_ROWS[nr].len() - 1);
+                                st.kbd_pos.set((nr, nc));
+                            }
+                            GamepadEvent::Down => {
+                                let nr = (r + 1).min(KBD_ROWS.len() - 1);
+                                let nc = c.min(KBD_ROWS[nr].len() - 1);
+                                st.kbd_pos.set((nr, nc));
+                            }
+                            GamepadEvent::Left => {
+                                st.kbd_pos.set((r, c.saturating_sub(1)));
+                            }
+                            GamepadEvent::Right => {
+                                st.kbd_pos.set((r, (c + 1).min(KBD_ROWS[r].len() - 1)));
+                            }
+                            GamepadEvent::Confirm => {
+                                if let Some(ch) = KBD_ROWS.get(r).and_then(|row| row.get(c)) {
+                                    let mut q = st.search_query.read().clone();
+                                    q.push_str(&ch.to_lowercase());
+                                    st.search_query.set(q);
+                                    st.focused_index.set(0);
+                                }
+                            }
+                            GamepadEvent::Details => {
+                                let mut q = st.search_query.read().clone();
+                                q.pop();
+                                st.search_query.set(q);
+                                st.focused_index.set(0);
+                            }
+                            GamepadEvent::Favorite => {
+                                let mut q = st.search_query.read().clone();
+                                q.push(' ');
+                                st.search_query.set(q);
+                            }
+                            _ => {}
+                        }
                     }
                     _ if cur_overlay == ActiveOverlay::None => {
                         let visible = st.filtered_games();
@@ -458,6 +577,51 @@ fn App() -> Element {
             main { class: "deck-main",
                 HeroStage { game: focused_game }
                 GameDock { games: visible_games }
+            }
+
+            // Now Playing Bar when a game session is active
+            if let Some(active_sess) = state.session.read().clone() {
+                div {
+                    style: "position:relative;z-index:16;padding:8px 28px;background:rgba(17,21,30,0.92);border-top:1px solid rgba(34,197,94,0.35);display:flex;align-items:center;justify-content:space-between;gap:12px;",
+                    div { style: "display:flex;align-items:center;gap:10px;",
+                        span { class: "live-dot" }
+                        span { style: "font-size:13px;font-weight:600;color:var(--ivory);", "Playing: {active_sess.game_title}" }
+                    }
+                    div { style: "display:flex;align-items:center;gap:8px;",
+                        button {
+                            class: "btn-primary emerald btn-sm",
+                            onclick: move |_| {
+                                let pid = active_sess.pid.unwrap_or(0);
+                                let dir = active_sess.install_dir.clone().unwrap_or_default();
+                                let win = dioxus::desktop::window();
+                                win.set_fullscreen(false);
+                                win.set_minimized(true);
+                                spawn(async move {
+                                    let _ = tokio::task::spawn_blocking(move || focus_game_window(pid, &dir)).await;
+                                });
+                            },
+                            IconPlay { size: 12 }
+                            span { "Resume" }
+                        }
+                        button {
+                            class: "btn-danger btn-sm",
+                            onclick: move |_| {
+                                let sess = state.session.read().clone();
+                                if let Some(s) = sess {
+                                    let pid = s.pid.unwrap_or(0);
+                                    let dir = s.install_dir.unwrap_or_default();
+                                    state.end_active_session();
+                                    state.notify("Game session ended");
+                                    spawn(async move {
+                                        let _ = tokio::task::spawn_blocking(move || allydeck_core::hardware::process::kill_game(pid, &dir)).await;
+                                    });
+                                }
+                            },
+                            IconStop { size: 12 }
+                            span { "Stop" }
+                        }
+                    }
+                }
             }
 
             footer { class: "footer-rail",

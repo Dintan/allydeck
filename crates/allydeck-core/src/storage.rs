@@ -198,11 +198,15 @@ pub fn merge_scanned_games(existing: Vec<Game>, scanned: Vec<Game>) -> Vec<Game>
                 prev.rating = fresh.rating;
                 prev.rating_desc = fresh.rating_desc;
             }
-            if prev.install_dir.is_none() {
-                prev.install_dir = fresh.install_dir;
+            if let Some(ref fresh_dir) = fresh.install_dir {
+                if Path::new(fresh_dir).exists() || prev.install_dir.is_none() {
+                    prev.install_dir = Some(fresh_dir.clone());
+                }
             }
-            if prev.executable_path.is_none() {
-                prev.executable_path = fresh.executable_path;
+            if let Some(ref fresh_exe) = fresh.executable_path {
+                if Path::new(fresh_exe).exists() || prev.executable_path.is_none() {
+                    prev.executable_path = Some(fresh_exe.clone());
+                }
             }
         } else {
             by_id.insert(fresh.id.clone(), fresh);
@@ -319,11 +323,16 @@ pub fn import_custom_artwork_file(src_path: &str, game_id: &str, slot: &str) -> 
 }
 
 pub fn extract_drive_letter(game: &Game) -> Option<String> {
-    let p = game
+    let raw = game
         .install_dir
         .as_deref()
         .or(game.executable_path.as_deref())?;
-    let bytes = p.as_bytes();
+    let trimmed = raw
+        .trim()
+        .trim_start_matches(r"\\?\")
+        .trim_start_matches("file:///")
+        .trim_start_matches("file://");
+    let bytes = trimmed.as_bytes();
     if bytes.len() >= 2 && bytes[1] == b':' && bytes[0].is_ascii_alphabetic() {
         Some((bytes[0] as char).to_ascii_uppercase().to_string())
     } else {

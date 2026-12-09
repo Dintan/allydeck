@@ -1,3 +1,4 @@
+use crate::components::icons::{IconArrowUp, IconChevronRight, IconDrive, IconFolder, IconX};
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::directory::list_subdirectories;
 use dioxus::prelude::*;
@@ -33,7 +34,7 @@ pub fn FolderPickerModal() -> Element {
                     button {
                         class: "icon-btn",
                         onclick: move |_| state.overlay.set(ActiveOverlay::Settings),
-                        "✕"
+                        IconX { size: 15 }
                     }
                 }
 
@@ -47,7 +48,8 @@ pub fn FolderPickerModal() -> Element {
                                     key: "{r}",
                                     class: "pill-btn",
                                     onclick: move |_| dir_info.set(list_subdirectories(Some(&r_click))),
-                                    "Drive {r}"
+                                    IconDrive { size: 13 }
+                                    span { "Drive {r}" }
                                 }
                             }
                         }
@@ -56,7 +58,8 @@ pub fn FolderPickerModal() -> Element {
                         button {
                             class: "pill-btn",
                             onclick: move |_| dir_info.set(list_subdirectories(Some(&parent))),
-                            "↑ Up"
+                            IconArrowUp { size: 13 }
+                            span { "Up" }
                         }
                     }
                     button {
@@ -81,7 +84,7 @@ pub fn FolderPickerModal() -> Element {
                 div { class: "panel-body",
                     if info.directories.is_empty() {
                         div { style: "text-align:center;padding:24px;color:var(--muted);font-size:13px;",
-                            "No subfolders here. Click 'Select this folder' to add this path."
+                            "No subfolders here. Select this folder to add this path."
                         }
                     } else {
                         for dir in info.directories {
@@ -98,8 +101,11 @@ pub fn FolderPickerModal() -> Element {
                                         class: "row-between",
                                         style: "padding:10px 12px;border-radius:8px;background:rgba(0,0,0,0.28);border:1px solid var(--hairline);cursor:pointer;",
                                         onclick: move |_| dir_info.set(list_subdirectories(Some(&d))),
-                                        span { style: "font-size:13px;", "📁 {name}" }
-                                        span { style: "color:var(--muted);", "›" }
+                                        span { style: "font-size:13px;display:inline-flex;align-items:center;gap:8px;",
+                                            span { style: "color:var(--cobalt);display:inline-flex;", IconFolder { size: 15 } }
+                                            "{name}"
+                                        }
+                                        span { style: "color:var(--muted);display:inline-flex;", IconChevronRight { size: 15 } }
                                     }
                                 }
                             }

@@ -1,7 +1,8 @@
+use crate::components::icons::IconBackspace;
 use crate::state::{ActiveOverlay, DeckState};
 use dioxus::prelude::*;
 
-const ROWS: &[&[&str]] = &[
+pub const KBD_ROWS: &[&[&str]] = &[
     &["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"],
     &["Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"],
     &["A", "S", "D", "F", "G", "H", "J", "K", "L"],
@@ -12,6 +13,7 @@ const ROWS: &[&[&str]] = &[
 pub fn VirtualKeyboard() -> Element {
     let mut state = use_context::<DeckState>();
     let val = state.search_query.read().clone();
+    let (cur_r, cur_c) = *state.kbd_pos.read();
 
     rsx! {
         div {
@@ -38,15 +40,17 @@ pub fn VirtualKeyboard() -> Element {
                     }
                 }
 
-                for row in ROWS {
+                for (r_idx, row) in KBD_ROWS.iter().enumerate() {
                     div { class: "kbd-row",
-                        for key in *row {
+                        for (c_idx, key) in row.iter().enumerate() {
                             {
                                 let k = key.to_lowercase();
+                                let focused = cur_r == r_idx && cur_c == c_idx;
                                 rsx! {
                                     button {
                                         key: "{key}",
                                         class: "kbd-key",
+                                        style: if focused { "background:var(--cobalt);border-color:#93c5fd;" } else { "" },
                                         onclick: move |_| {
                                             let mut s = state.search_query.read().clone();
                                             s.push_str(&k);
@@ -70,18 +74,19 @@ pub fn VirtualKeyboard() -> Element {
                             s.push(' ');
                             state.search_query.set(s);
                         },
-                        "Space"
+                        "Space (Y)"
                     }
                     button {
                         class: "kbd-key",
-                        style: "min-width:100px;",
+                        style: "min-width:110px;display:inline-flex;align-items:center;justify-content:center;gap:6px;",
                         onclick: move |_| {
                             let mut s = state.search_query.read().clone();
                             s.pop();
                             state.search_query.set(s);
                             state.focused_index.set(0);
                         },
-                        "⌫ Back"
+                        IconBackspace { size: 14 }
+                        span { "Back (X)" }
                     }
                     button {
                         class: "kbd-key",

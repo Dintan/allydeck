@@ -1,4 +1,5 @@
 use crate::components::hero_stage::launch_game_action;
+use crate::components::icons::{IconHeart, IconPlus};
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::hardware::dialogs::pick_executable;
 use allydeck_core::scanners::{
@@ -60,6 +61,14 @@ pub fn GameDock(games: Vec<Game>) -> Element {
     let focused = *state.focused_index.read();
     let playing_id = state.session.read().as_ref().map(|s| s.game_id.clone());
 
+    // Keep the focused game card smoothly centered on handheld screens during XInput/keyboard nav
+    use_effect(move || {
+        let _idx = *state.focused_index.read();
+        let _ = document::eval(
+            "const el = document.querySelector('.game-card.focused'); if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });",
+        );
+    });
+
     if games.is_empty() {
         return rsx! {
             div { class: "empty-state",
@@ -70,14 +79,14 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                 div { style: "display: flex; gap: 10px; margin-top: 6px;",
                     button {
                         class: "btn-primary btn-sm",
-                        onclick: move |_| trigger_library_scan(state.clone()),
+                        onclick: move |_| trigger_library_scan(state),
                         "Scan library"
                     }
                     button {
                         class: "btn-secondary btn-sm",
                         onclick: move |_| {
                             let hwnd = *state.main_hwnd.read();
-                            let mut st = state.clone();
+                            let mut st = state;
                             spawn(async move {
                                 let picked = tokio::task::spawn_blocking(move || pick_executable(hwnd))
                                     .await
@@ -98,7 +107,8 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                                 }
                             });
                         },
-                        "+ Add executable"
+                        IconPlus { size: 13 }
+                        span { "Add executable" }
                     }
                 }
             }
@@ -157,7 +167,7 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                                 },
                                 onclick: move |_| {
                                     if *state.focused_index.read() == idx {
-                                        launch_game_action(state.clone(), g_launch.clone());
+                                        launch_game_action(state, g_launch.clone());
                                     } else {
                                         state.focused_index.set(idx);
                                     }
@@ -174,7 +184,9 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                                     }
                                 }
                                 if game.is_favorite {
-                                    span { class: "card-badge-tl", "♥" }
+                                    span { class: "card-badge-tl", style: "color:#f43f5e;display:inline-flex;padding:4px;",
+                                        IconHeart { size: 12, filled: true }
+                                    }
                                 }
                                 if is_playing {
                                     div { class: "card-badge-playing", "Playing" }

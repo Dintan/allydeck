@@ -1,3 +1,4 @@
+use crate::components::icons::{IconDrive, IconHeart, IconPlay, IconStar, IconStop};
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::hardware::process::{focus_game_window, kill_game};
 use allydeck_core::hardware::ubisoft::arm_ubisoft_auto_login;
@@ -91,11 +92,17 @@ pub fn HeroStage(game: Option<Game>) -> Element {
 
             div { class: "hero-meta tabular",
                 if is_playing {
-                    span { class: "meta-tag playing", "● Playing now" }
+                    span { class: "meta-tag playing",
+                        span { class: "live-dot" }
+                        "Playing now"
+                    }
                 }
                 span { class: "meta-tag", "{src}" }
                 if let Some(letter) = drive {
-                    span { class: "meta-tag", "Drive {letter}:" }
+                    span { class: "meta-tag",
+                        IconDrive { size: 12 }
+                        "Drive {letter}:"
+                    }
                 }
                 span { class: "meta-tag", "{playtime}" }
                 if let Some(ref hltb) = game.hltb {
@@ -104,7 +111,10 @@ pub fn HeroStage(game: Option<Game>) -> Element {
                     }
                 }
                 if let Some(rating) = game.rating {
-                    span { class: "meta-tag", "★ {rating}" }
+                    span { class: "meta-tag",
+                        span { style: "color:var(--amber);display:inline-flex;", IconStar { size: 12 } }
+                        "{rating}"
+                    }
                 }
             }
 
@@ -121,7 +131,8 @@ pub fn HeroStage(game: Option<Game>) -> Element {
                     button {
                         class: "btn-primary emerald",
                         onclick: move |_| {
-                            if let Some(sess) = state.session.read().clone() {
+                            let active_sess = state.session.read().clone();
+                            if let Some(sess) = active_sess {
                                 let pid = sess.pid.unwrap_or(0);
                                 let dir = sess.install_dir.unwrap_or_default();
                                 let desktop = dioxus::desktop::window();
@@ -132,7 +143,8 @@ pub fn HeroStage(game: Option<Game>) -> Element {
                                 });
                             }
                         },
-                        "▶ Resume game"
+                        IconPlay { size: 14 }
+                        span { "Resume game" }
                     }
                     button {
                         class: "btn-danger",
@@ -148,13 +160,15 @@ pub fn HeroStage(game: Option<Game>) -> Element {
                                 });
                             }
                         },
-                        "■ Stop"
+                        IconStop { size: 13 }
+                        span { "Stop" }
                     }
                 } else {
                     button {
                         class: "btn-primary",
-                        onclick: move |_| launch_game_action(state.clone(), g_play.clone()),
-                        "▶ Play"
+                        onclick: move |_| launch_game_action(state, g_play.clone()),
+                        IconPlay { size: 14 }
+                        span { "Play" }
                     }
                 }
 
@@ -171,7 +185,11 @@ pub fn HeroStage(game: Option<Game>) -> Element {
                     class: "btn-secondary",
                     title: if game.is_favorite { "Remove from favorites" } else { "Add to favorites" },
                     onclick: move |_| state.toggle_favorite(&g_fav_id),
-                    if game.is_favorite { "♥ Favorited" } else { "♡ Favorite" }
+                    span {
+                        style: if game.is_favorite { "color:#f43f5e;display:inline-flex;" } else { "display:inline-flex;" },
+                        IconHeart { size: 14, filled: game.is_favorite }
+                    }
+                    span { if game.is_favorite { "Favorited" } else { "Favorite" } }
                 }
             }
         }
