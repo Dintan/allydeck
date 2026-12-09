@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.4";
+pub const APP_VERSION: &str = "3.2.5";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {

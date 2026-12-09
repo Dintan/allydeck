@@ -703,7 +703,7 @@ html, body, #main {
   transform: translateX(-50%);
   width: max-content;
   max-width: min(380px, 85vw);
-  padding: 6px 14px;
+  padding: 7px 14px;
   border-radius: 12px;
   background: rgba(12, 14, 20, 0.92);
   backdrop-filter: blur(18px);
@@ -712,10 +712,40 @@ html, body, #main {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
+  gap: 5px;
+  overflow: hidden;
   pointer-events: none;
   z-index: 30;
   animation: switchHeaderPop 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.switch-header-meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.switch-header-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.switch-header-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: min(320px, 72vw);
 }
 
 .switch-float-dock {

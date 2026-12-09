@@ -19,10 +19,6 @@ pub struct LayoutSettings {
     pub show_footer: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
-
 impl Default for LayoutSettings {
     fn default() -> Self {
         Self {

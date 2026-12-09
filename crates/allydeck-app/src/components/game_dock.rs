@@ -1,6 +1,6 @@
 use crate::components::hero_stage::{launch_game_action, source_label};
 use crate::components::icons::{
-    ControllerGlyph, IconDrive, IconHeart, IconPlay, IconPlus, IconSliders, IconStar,
+    ControllerGlyph, IconClock, IconDrive, IconHeart, IconPlay, IconPlus, IconSliders, IconStar,
 };
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::hardware::dialogs::pick_executable;
@@ -257,31 +257,41 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                                 key: "{game.id}",
                                 class: if is_focused { "card-slot is-active" } else { "card-slot" },
 
-                                // Switch-2 Floating Title Header ABOVE focused card (Hero OFF + Carousel)
+                                // Switch-2 Floating Title Header ABOVE focused card (exact v2.1.0 layout & strict truncation)
                                 if hero_off && is_focused && !is_grid {
                                     div { class: "switch-float-header",
-                                        span { style: "font-size:13.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;",
-                                            "{game.title}"
-                                        }
-                                        div { class: "tabular", style: "display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mute);",
-                                            span { "{card_sub}" }
+                                        div { class: "switch-header-meta tabular",
+                                            span {
+                                                style: "padding:1px 6px;border-radius:4px;background:rgba(255,255,255,0.09);border:1px solid rgba(255,255,255,0.09);color:rgba(255,255,255,0.92);font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:0.05em;flex-shrink:0;",
+                                                "{src_lbl}"
+                                            }
                                             if let Some(letter) = drive {
-                                                span { style: "display:inline-flex;align-items:center;gap:3px;",
-                                                    IconDrive { size: 11 }
-                                                    if letter.eq_ignore_ascii_case("C") { "NVMe C:" } else { "MicroSD {letter}:" }
+                                                span {
+                                                    style: "display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:4px;background:rgba(0,0,0,0.42);border:1px solid rgba(255,255,255,0.08);color:rgba(255,255,255,0.68);font-size:10px;flex-shrink:0;",
+                                                    IconDrive { size: 10 }
+                                                    "{letter}:"
                                                 }
                                             }
                                             if let Some(ref h) = game.hltb {
                                                 if h.main > 0 {
-                                                    span { style: "color:#7dd3fc;", "{h.main}h" }
+                                                    span {
+                                                        style: "display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:4px;background:rgba(8,47,73,0.55);border:1px solid rgba(56,189,248,0.22);color:#7dd3fc;font-size:10px;flex-shrink:0;",
+                                                        IconClock { size: 10 }
+                                                        "{h.main}h"
+                                                    }
                                                 }
                                             }
                                             if let Some(r) = game.rating {
-                                                span { style: "color:var(--amber);display:inline-flex;align-items:center;gap:2px;",
+                                                span {
+                                                    style: "display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:4px;background:rgba(0,0,0,0.42);border:1px solid rgba(255,255,255,0.08);color:#fcd34d;font-size:10px;flex-shrink:0;",
                                                     IconStar { size: 10 }
                                                     "{r}%"
                                                 }
                                             }
+                                        }
+                                        div { class: "switch-header-title-row",
+                                            span { class: "hud-tab-bar", style: "height:14px;" }
+                                            span { class: "switch-header-title", "{game.title}" }
                                         }
                                     }
                                 }
@@ -326,13 +336,13 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                                     }
                                     if show_grid_footer {
                                         div {
-                                            style: "position:absolute;inset:auto 0 0 0;padding:24px 10px 9px;background:linear-gradient(180deg,transparent 0%,rgba(8,9,12,0.88) 55%,rgba(8,9,12,0.96) 100%);display:flex;align-items:flex-end;justify-content:space-between;gap:8px;z-index:3;",
-                                            div { style: "min-width:0;flex:1;",
+                                            style: "position:absolute;inset:auto 0 0 0;padding:24px 10px 9px;background:linear-gradient(180deg,transparent 0%,rgba(8,9,12,0.88) 55%,rgba(8,9,12,0.96) 100%);display:flex;align-items:flex-end;justify-content:space-between;gap:8px;z-index:3;overflow:hidden;",
+                                            div { style: "min-width:0;flex:1;overflow:hidden;",
                                                 div { style: "font-size:12.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
                                                     "{game.title}"
                                                 }
-                                                div { class: "tabular", style: "font-size:11px;color:var(--mute);display:flex;align-items:center;gap:6px;margin-top:2px;",
-                                                    span { style: "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{card_sub}" }
+                                                div { class: "tabular", style: "font-size:11px;color:var(--mute);display:flex;align-items:center;gap:6px;margin-top:2px;min-width:0;overflow:hidden;",
+                                                    span { style: "min-width:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{card_sub}" }
                                                     if let Some(ref h) = game.hltb {
                                                         if h.main > 0 {
                                                             span { style: "color:#7dd3fc;flex-shrink:0;", "{h.main}h" }
