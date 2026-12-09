@@ -27,13 +27,14 @@ use dioxus::prelude::*;
 use once_cell::sync::OnceCell;
 use state::{ActiveOverlay, DeckState};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc;
 
 const STYLE_CSS: &str = include_str!("style.css");
 
 static HW_GLOBAL: OnceCell<Arc<HardwareManager>> = OnceCell::new();
 static HID_TX: OnceCell<mpsc::UnboundedSender<&'static str>> = OnceCell::new();
+static HID_RX: OnceCell<Mutex<Option<mpsc::UnboundedReceiver<&'static str>>>> = OnceCell::new();
 
 #[cfg(windows)]
 fn init_windows_shell() -> bool {
@@ -228,8 +229,9 @@ fn main() {
     #[cfg(windows)]
     start_power_resume_listener(Arc::clone(&hw));
 
-    let (hid_tx, _hid_rx) = mpsc::unbounded_channel();
+    let (hid_tx, hid_rx) = mpsc::unbounded_channel();
     let _ = HID_TX.set(hid_tx);
+    let _ = HID_RX.set(Mutex::new(Some(hid_rx)));
 
     hw.start_hid_listener(|btn| {
         if let Some(tx) = HID_TX.get() {
@@ -303,6 +305,41 @@ fn App() -> Element {
                 trigger_library_scan(st);
             }
         });
+    });
+
+    // Listen to physical ROG Ally HID buttons (Command Center -> QAM, Armoury Crate -> Settings)
+    use_effect(move || {
+        let mut st = state;
+        let rx_opt = HID_RX
+            .get()
+            .and_then(|m| m.lock().ok())
+            .and_then(|mut guard| guard.take());
+        if let Some(mut rx) = rx_opt {
+            spawn(async move {
+                while let Some(btn) = rx.recv().await {
+                    let cur = *st.overlay.read();
+                    if btn.contains("command") || btn.contains("qam") {
+                        let next = if cur == ActiveOverlay::Qam {
+                            st.sfx("back");
+                            ActiveOverlay::None
+                        } else {
+                            st.sfx("drawer");
+                            ActiveOverlay::Qam
+                        };
+                        st.overlay.set(next);
+                    } else {
+                        let next = if cur == ActiveOverlay::Settings {
+                            st.sfx("back");
+                            ActiveOverlay::None
+                        } else {
+                            st.sfx("drawer");
+                            ActiveOverlay::Settings
+                        };
+                        st.overlay.set(next);
+                    }
+                }
+            });
+        }
     });
 
     // Live hardware telemetry poller (every 2.5s) + Active game watchdog + 1s session timer tick
@@ -414,7 +451,9 @@ fn App() -> Element {
                 match ev {
                     GamepadEvent::Back => {
                         st.sfx("back");
-                        if cur_overlay == ActiveOverlay::FolderPicker {
+                        if cur_overlay == ActiveOverlay::Details && *st.detail_confirm_open.read() {
+                            st.detail_confirm_open.set(false);
+                        } else if cur_overlay == ActiveOverlay::FolderPicker {
                             st.overlay.set(ActiveOverlay::Settings);
                         } else if cur_overlay != ActiveOverlay::None {
                             st.overlay.set(ActiveOverlay::None);
@@ -754,8 +793,15 @@ fn App() -> Element {
                         }
                     }
 
-                    // ── Detail Modal LB/RB Tabs & 2D Artwork Grid ─────────────
+                    // ── Detail Modal LB/RB Tabs, 2D Artwork Grid & Confirm Dialog ──
                     _ if cur_overlay == ActiveOverlay::Details => {
+                        if *st.detail_confirm_open.read() {
+                            if ev == GamepadEvent::Confirm {
+                                let seq = st.detail_action.read().0.wrapping_add(1);
+                                st.detail_action.set((seq, "confirm_remove"));
+                            }
+                            continue;
+                        }
                         let cur = st.detail_tab.read().clone();
                         let pos = detail_tabs.iter().position(|t| *t == cur).unwrap_or(0);
                         match ev {
@@ -795,13 +841,18 @@ fn App() -> Element {
                                 st.detail_art_idx.set((idx + 5).min(23));
                                 st.sfx("nav");
                             }
+                            GamepadEvent::Confirm if cur == "artwork" => {
+                                let seq = st.detail_action.read().0.wrapping_add(1);
+                                st.detail_action.set((seq, "apply_art"));
+                            }
                             _ => {}
                         }
                     }
 
-                    // ── Folder Picker D-Pad Row Navigation ────────────────────
+                    // ── Folder Picker Full Gamepad Navigation (Up/Down/A/X/Y/LB/RB) ──
                     _ if cur_overlay == ActiveOverlay::FolderPicker => {
                         let row = *st.folder_row.read();
+                        let next_seq = st.folder_action.read().0.wrapping_add(1);
                         match ev {
                             GamepadEvent::Up => {
                                 st.folder_row.set(row.saturating_sub(1));
@@ -811,6 +862,11 @@ fn App() -> Element {
                                 st.folder_row.set(row + 1);
                                 st.sfx("nav");
                             }
+                            GamepadEvent::Confirm => st.folder_action.set((next_seq, "open")),
+                            GamepadEvent::Details => st.folder_action.set((next_seq, "select")),
+                            GamepadEvent::Favorite => st.folder_action.set((next_seq, "up")),
+                            GamepadEvent::PrevTab => st.folder_action.set((next_seq, "prev_drive")),
+                            GamepadEvent::NextTab => st.folder_action.set((next_seq, "next_drive")),
                             _ => {}
                         }
                     }

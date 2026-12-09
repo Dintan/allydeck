@@ -1,5 +1,5 @@
 use crate::components::hero_stage::{launch_game_action, source_label};
-use crate::components::icons::{IconDrive, IconHeart, IconPlus};
+use crate::components::icons::{IconDrive, IconHeart, IconPlay, IconPlus};
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::hardware::dialogs::pick_executable;
 use allydeck_core::scanners::{
@@ -171,7 +171,14 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                         let drive = if hero_off && is_focused { extract_drive_letter(&game) } else { None };
                         let src_lbl = source_label(&game.source);
                         let g_launch = game.clone();
+                        let g_quick_play = game.clone();
                         let g_det_id = game.id.clone();
+                        let show_grid_footer = is_grid && hero_off;
+                        let card_sub = game
+                            .developer
+                            .clone()
+                            .filter(|d| !d.is_empty() && d != "Unknown")
+                            .unwrap_or_else(|| src_lbl.to_string());
 
                         rsx! {
                             div {
@@ -224,6 +231,38 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                                     }
                                     if is_playing {
                                         div { class: "card-badge-playing", "Playing" }
+                                    }
+                                    if show_grid_footer {
+                                        div {
+                                            style: "position:absolute;inset:auto 0 0 0;padding:24px 10px 9px;background:linear-gradient(180deg,transparent 0%,rgba(8,9,12,0.88) 55%,rgba(8,9,12,0.96) 100%);display:flex;align-items:flex-end;justify-content:space-between;gap:8px;z-index:3;",
+                                            div { style: "min-width:0;flex:1;",
+                                                div { style: "font-size:12.5px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;",
+                                                    "{game.title}"
+                                                }
+                                                div { class: "tabular", style: "font-size:11px;color:var(--mute);display:flex;align-items:center;gap:6px;margin-top:2px;",
+                                                    span { style: "white-space:nowrap;overflow:hidden;text-overflow:ellipsis;", "{card_sub}" }
+                                                    if let Some(ref h) = game.hltb {
+                                                        if h.main > 0 {
+                                                            span { style: "color:#7dd3fc;flex-shrink:0;", "{h.main}h" }
+                                                        }
+                                                    }
+                                                    if let Some(r) = game.rating {
+                                                        span { style: "color:var(--amber);flex-shrink:0;", "{r}%" }
+                                                    }
+                                                }
+                                            }
+                                            button {
+                                                class: "btn-primary",
+                                                style: "height:28px;width:28px;padding:0;border-radius:7px;flex-shrink:0;",
+                                                title: "Launch {game.title}",
+                                                onclick: move |ev| {
+                                                    ev.stop_propagation();
+                                                    state.focused_index.set(idx);
+                                                    launch_game_action(state, g_quick_play.clone());
+                                                },
+                                                IconPlay { size: 12 }
+                                            }
+                                        }
                                     }
                                 }
                             }

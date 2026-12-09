@@ -17,8 +17,70 @@ pub fn FolderPickerModal() -> Element {
         .unwrap_or_else(|| "C:\\".to_string());
 
     let mut dir_info = use_signal(|| list_subdirectories(Some(&initial_root)));
+    let mut last_action_seq = use_signal(|| state.folder_action.read().0);
     let info = dir_info.read().clone();
     let focused_row = *state.folder_row.read();
+
+    // Handle gamepad A (Open), X (Select), Y (Up), LB/RB (Drive switch)
+    {
+        let drives_for_nav = drives.clone();
+        use_effect(move || {
+            let (seq, act) = *state.folder_action.read();
+            if seq == 0 || seq == *last_action_seq.read() {
+                return;
+            }
+            last_action_seq.set(seq);
+            let cur = dir_info.read().clone();
+            match act {
+                "open" => {
+                    let idx = *state.folder_row.read();
+                    if let Some(target) = cur.directories.get(idx).cloned() {
+                        state.sfx("nav");
+                        state.folder_row.set(0);
+                        dir_info.set(list_subdirectories(Some(&target)));
+                    }
+                }
+                "select" => {
+                    let chosen = cur.current_path;
+                    {
+                        let mut s = state.settings.write();
+                        if !s.scanner.custom_folders_to_scan.contains(&chosen) {
+                            s.scanner.custom_folders_to_scan.push(chosen.clone());
+                        }
+                    }
+                    state.persist_settings();
+                    state.sfx("success");
+                    state.notify(format!("Added folder {chosen}"));
+                    state.overlay.set(ActiveOverlay::Settings);
+                }
+                "up" => {
+                    if let Some(parent) = cur.parent_path {
+                        state.sfx("nav");
+                        state.folder_row.set(0);
+                        dir_info.set(list_subdirectories(Some(&parent)));
+                    }
+                }
+                "prev_drive" | "next_drive" if !drives_for_nav.is_empty() => {
+                    let cur_pos = drives_for_nav
+                        .iter()
+                        .position(|d| cur.current_path.to_uppercase().starts_with(&d.root.to_uppercase()))
+                        .unwrap_or(0);
+                    let next_pos = if act == "next_drive" {
+                        (cur_pos + 1) % drives_for_nav.len()
+                    } else if cur_pos == 0 {
+                        drives_for_nav.len() - 1
+                    } else {
+                        cur_pos - 1
+                    };
+                    let root = drives_for_nav[next_pos].root.clone();
+                    state.sfx("nav");
+                    state.folder_row.set(0);
+                    dir_info.set(list_subdirectories(Some(&root)));
+                }
+                _ => {}
+            }
+        });
+    }
 
     // Auto-scroll focused directory row into view
     use_effect(move || {

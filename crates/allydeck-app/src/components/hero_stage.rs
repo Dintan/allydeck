@@ -111,7 +111,7 @@ pub fn HeroStage(game: Option<Game>) -> Element {
                 if let Some(letter) = drive {
                     span { class: "meta-chip",
                         IconDrive { size: 12 }
-                        "Drive {letter}:"
+                        if letter.eq_ignore_ascii_case("C") { "NVMe C:" } else { "MicroSD {letter}:" }
                     }
                 }
                 span { class: "meta-chip", "{playtime}" }
@@ -123,7 +123,12 @@ pub fn HeroStage(game: Option<Game>) -> Element {
                 if let Some(rating) = game.rating {
                     span { class: "meta-chip",
                         span { style: "color:var(--amber);display:inline-flex;", IconStar { size: 12 } }
-                        "{rating}"
+                        "{rating}%"
+                    }
+                }
+                if let Some(ref genres) = game.genres {
+                    for g in genres.iter().take(3) {
+                        span { class: "meta-chip", "{g}" }
                     }
                 }
             }

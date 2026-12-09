@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.0";
+pub const APP_VERSION: &str = "3.2.1";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -68,7 +68,10 @@ pub struct DeckState {
     pub settings_row: Signal<usize>,
     pub detail_tab: Signal<String>,
     pub detail_art_idx: Signal<usize>,
+    pub detail_confirm_open: Signal<bool>,
+    pub detail_action: Signal<(u64, &'static str)>,
     pub folder_row: Signal<usize>,
+    pub folder_action: Signal<(u64, &'static str)>,
     pub kbd_pos: Signal<(usize, usize)>,
     // Track which game IDs have already been auto-enriched this session
     pub enriched_ids: Signal<HashSet<String>>,
@@ -110,7 +113,10 @@ impl DeckState {
             settings_row: Signal::new(0),
             detail_tab: Signal::new("overview".to_string()),
             detail_art_idx: Signal::new(0),
+            detail_confirm_open: Signal::new(false),
+            detail_action: Signal::new((0, "")),
             folder_row: Signal::new(0),
+            folder_action: Signal::new((0, "")),
             kbd_pos: Signal::new((1, 0)),
             enriched_ids: Signal::new(HashSet::new()),
         }

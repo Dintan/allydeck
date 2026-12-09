@@ -46,8 +46,8 @@ pub fn DetailModal() -> Element {
     let mut edit_exe = use_signal(|| game.executable_path.clone().unwrap_or_default());
     let mut edit_uri = use_signal(|| game.launch_uri.clone());
 
-    // In-app gamepad-dismissible confirm dialog for Hide/Remove
-    let mut confirm_remove = use_signal(|| false);
+    // Shared gamepad-accessible confirm dialog & action sequence
+    let mut last_detail_seq = use_signal(|| state.detail_action.read().0);
 
     let cur_tab = state.detail_tab.read().clone();
     let cur_slot = art_slot.read().clone();
@@ -158,6 +158,53 @@ pub fn DetailModal() -> Element {
         "logo" => game.logo_url.clone(),
         _ => game.cover_url.clone(),
     };
+
+    // React to gamepad Confirm (A) on Artwork grid or Confirm Remove dialog
+    {
+        let g_act = game.clone();
+        use_effect(move || {
+            let (seq, act) = *state.detail_action.read();
+            if seq == 0 || seq == *last_detail_seq.read() {
+                return;
+            }
+            last_detail_seq.set(seq);
+            match act {
+                "apply_art" => {
+                    let slot = art_slot.read().clone();
+                    let idx = *state.detail_art_idx.read();
+                    let chosen_url = art_results.read().as_ref().and_then(|res| {
+                        let items = match slot.as_str() {
+                            "square" => &res.square_covers,
+                            "hero" => &res.heroes,
+                            "logo" => &res.logos,
+                            _ => &res.covers,
+                        };
+                        items.get(idx).map(|i| i.url.clone())
+                    });
+                    if let Some(u) = chosen_url {
+                        let mut updated = g_act.clone();
+                        match slot.as_str() {
+                            "square" => updated.square_cover_url = Some(u),
+                            "hero" => updated.hero_url = Some(u),
+                            "logo" => updated.logo_url = Some(u),
+                            _ => updated.cover_url = Some(u),
+                        }
+                        state.update_game(updated);
+                        state.sfx("success");
+                        state.notify("Artwork updated");
+                    }
+                }
+                "confirm_remove" => {
+                    state.detail_confirm_open.set(false);
+                    let is_m = g_act.id.starts_with("manual_");
+                    state.hide_or_remove_game(&g_act.id);
+                    state.overlay.set(ActiveOverlay::None);
+                    state.notify(if is_m { "Removed from library" } else { "Hidden from library" });
+                }
+                _ => {}
+            }
+        });
+    }
 
     let bg_url = game.hero_url.clone().or_else(|| game.cover_url.clone());
     let g_play = game.clone();
@@ -740,7 +787,7 @@ pub fn DetailModal() -> Element {
                                 class: "btn-danger btn-sm",
                                 onclick: move |_| {
                                     state.sfx("select");
-                                    confirm_remove.set(true);
+                                    state.detail_confirm_open.set(true);
                                 },
                                 if is_manual { "Remove game" } else { "Hide from library" }
                             }
@@ -758,12 +805,12 @@ pub fn DetailModal() -> Element {
                 span { class: "hint-item", ControllerGlyph { button: "B" } "Back to library" }
             }
 
-            // In-App Confirm Dialog (never instant deletion)
-            if *confirm_remove.read() {
+            // In-App Confirm Dialog (never instant deletion; gamepad A confirms / B cancels)
+            if *state.detail_confirm_open.read() {
                 div {
                     class: "overlay-backdrop center",
                     style: "z-index:70;",
-                    onclick: move |_| confirm_remove.set(false),
+                    onclick: move |_| state.detail_confirm_open.set(false),
                     div {
                         class: "modal-sheet",
                         style: "width:420px;padding:22px;gap:14px;",
@@ -783,7 +830,7 @@ pub fn DetailModal() -> Element {
                                 class: "btn-secondary btn-sm",
                                 onclick: move |_| {
                                     state.sfx("back");
-                                    confirm_remove.set(false);
+                                    state.detail_confirm_open.set(false);
                                 },
                                 ControllerGlyph { button: "B" }
                                 span { "Cancel" }
@@ -791,7 +838,7 @@ pub fn DetailModal() -> Element {
                             button {
                                 class: "btn-danger btn-sm",
                                 onclick: move |_| {
-                                    confirm_remove.set(false);
+                                    state.detail_confirm_open.set(false);
                                     state.hide_or_remove_game(&g_id_hide);
                                     state.overlay.set(ActiveOverlay::None);
                                     state.notify(if is_manual { "Removed from library" } else { "Hidden from library" });
