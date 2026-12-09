@@ -1,3 +1,10 @@
+export interface SystemDrive {
+  root: string;
+  driveLetter: string;
+  freeGB?: number;
+  usedGB?: number;
+}
+
 export type GameSource = 'steam' | 'epic' | 'xbox' | 'gog' | 'sideload' | 'emulator';
 
 export interface HltbData {

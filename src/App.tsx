@@ -26,13 +26,6 @@ import {
 import { SteamGridDbService } from './services/metadata/steamGridDb';
 import { fetchGameHltb } from './services/metadata/howLongToBeat';
 
-const SORT_LABELS: Record<SortOrder, string> = {
-  recent: 'Recent',
-  playtime: 'Playtime',
-  alphabetical: 'A–Z',
-  added: 'Added',
-};
-
 const libraryManager = new LibraryManager();
 const hardwareService = new HardwareService();
 const fseService = new FseService();
@@ -257,7 +250,7 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Synchronize fullscreen state from Electron backend or browser
+  // Synchronize fullscreen state from Tauri Rust backend or browser
   useEffect(() => {
     fseService.getFullscreenState().then((fs) => {
       setIsFullscreen(fs);

@@ -1,71 +1,16 @@
 {
   "name": "allydeck",
-  "version": "1.16.18",
+  "version": "2.0.0",
   "type": "module",
-  "description": "Console-Grade Windows FSE Handheld Gaming Launcher for ASUS ROG Ally & Handheld PCs",
-  "main": "electron/main.cjs",
+  "description": "Console-Grade Windows FSE Handheld Gaming Launcher for ASUS ROG Ally & Handheld PCs (Rust + Tauri v2)",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/build-all.cjs",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "build": "vite build",
     "preview": "vite preview",
-    "electron:dev": "cross-env NODE_ENV=development electron electron/main.cjs",
-    "package": "node scripts/build-all.cjs && npx electron-builder --win nsis --x64",
-    "dist:win": "node scripts/build-all.cjs && npx electron-builder --win nsis --x64"
-  },
-  "build": {
-    "appId": "com.antigravity.allydeck",
-    "productName": "AllyDeck",
-    "npmRebuild": false,
-    "asar": true,
-    "asarUnpack": [
-      "dist-server/*.ps1",
-      "src/server/*.ps1",
-      "fse-identity/**/*"
-    ],
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "dist-server/**/*",
-      "electron/**/*",
-      "fse-identity/**/*",
-      "package.json"
-    ],
-    "extraFiles": [
-      {
-        "from": "fse-identity/AppxManifest.xml",
-        "to": "AppxManifest.xml"
-      },
-      {
-        "from": "fse-identity/CustomCapability.SCCD",
-        "to": "CustomCapability.SCCD"
-      },
-      {
-        "from": "fse-identity/resources.pri",
-        "to": "resources.pri"
-      },
-      {
-        "from": "fse-identity/Assets",
-        "to": "Assets"
-      }
-    ],
-    "win": {
-      "target": [
-        "nsis"
-      ],
-      "signExecutable": false,
-      "requestedExecutionLevel": "asInvoker"
-    },
-    "nsis": {
-      "oneClick": true,
-      "allowToChangeInstallationDirectory": false,
-      "deleteAppDataOnUninstall": false,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "AllyDeck",
-      "include": "build/installer.nsh"
-    }
+    "package": "tauri build",
+    "dist:win": "tauri build"
   },
   "keywords": [
     "rog-ally",
@@ -73,30 +18,26 @@
     "game-launcher",
     "windows-fse",
     "steamdeck",
-    "playnite-alternative"
+    "tauri",
+    "rust"
   ],
   "author": "Antigravity",
   "license": "MIT",
   "dependencies": {
-    "express": "^5.2.1",
     "lucide-react": "^1.16.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@electron/packager": "^20.3.0",
+    "@tauri-apps/cli": "^2.10.1",
     "@types/node": "^22.13.1",
     "@types/react": "^19.0.8",
     "@types/react-dom": "^19.0.3",
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.20",
-    "cross-env": "^10.1.0",
-    "electron": "^43.4.0",
-    "electron-builder": "^26.15.3",
     "postcss": "^8.5.1",
     "tailwindcss": "^3.4.17",
     "typescript": "^5.7.3",
-    "vite": "^6.1.0",
-    "wait-on": "^9.1.0"
+    "vite": "^6.1.0"
   }
 }

@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { ControllerBadge } from './ControllerBadge';
 import { SteamGridDbService, SteamGridImage, ScrapedGameMetadata } from '../services/metadata/steamGridDb';
-import { isCloseTitleMatch } from '../server/titleMatch';
+import { isCloseTitleMatch } from '../utils/titleMatch';
 import { isAppInputActive } from '../hooks/inputGate';
 import { soundEngine } from '../services/sound/soundEngine';
 import { fetchGameHltb, searchHltbCandidates, setHltbSessionCache } from '../services/metadata/howLongToBeat';

@@ -3,7 +3,7 @@ import {
   Folder, X, HardDrive, ChevronRight, Search, 
   FolderOpen, CornerLeftUp 
 } from 'lucide-react';
-import { SystemDrive } from '../server/nativeScanners';
+import { SystemDrive } from '../types';
 import { ControllerBadge } from './ControllerBadge';
 import { isAppInputActive } from '../hooks/inputGate';
 
@@ -20,7 +20,11 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
   onSelectFolder,
   availableDrives,
 }) => {
-  const [currentPath, setCurrentPath] = useState<string>('D:\\');
+  const defaultDrive =
+    availableDrives.find((d) => d.driveLetter.toUpperCase() !== 'C')?.root ||
+    availableDrives[0]?.root ||
+    'C:\\';
+  const [currentPath, setCurrentPath] = useState<string>(defaultDrive);
   const [parentPath, setParentPath] = useState<string | null>(null);
   const [directories, setDirectories] = useState<string[]>([]);
   const [searchQuery, setSearchQuery] = useState<string>('');

@@ -1,10 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { AppSettings, HardwareState } from '../types';
+import { AppSettings, HardwareState, SystemDrive } from '../types';
 import { 
-  X, RefreshCw, Terminal, Key, Shield, Download, Check,
+  X, RefreshCw, Terminal, Key, Shield, Check,
   HardDrive, FolderPlus, Trash2, Layers, Sliders, LayoutGrid
 } from 'lucide-react';
-import { SystemDrive } from '../server/nativeScanners';
 
 import { FolderPickerModal } from './FolderPickerModal';
 import { ControllerBadge } from './ControllerBadge';
@@ -51,7 +50,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   hardware,
   onSetFseMode,
   onRegisterFseHome,
-  onSystemPower,
   onSaveUbisoftPassword,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('layout');
@@ -63,7 +61,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [ubisoftPassword, setUbisoftPassword] = useState('');
   const [ubisoftSavedMsg, setUbisoftSavedMsg] = useState<string | null>(null);
   const [savedKeyMsg, setSavedKeyMsg] = useState(false);
-  const [copiedScript, setCopiedScript] = useState(false);
   const [fseStatusMsg, setFseStatusMsg] = useState<string | null>(null);
   const [fseBusy, setFseBusy] = useState(false);
   const [availableDrives, setAvailableDrives] = useState<SystemDrive[]>([]);
@@ -555,18 +552,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   if (!isOpen) return null;
-
-  const downloadScript = (content: string, filename: string) => {
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    setCopiedScript(true);
-    setTimeout(() => setCopiedScript(false), 3000);
-  };
 
   return (
     <div
