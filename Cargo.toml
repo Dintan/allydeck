@@ -1,7 +1,7 @@
 [workspace]
 members = [
   "crates/allydeck-core",
-  "src-tauri",
+  "crates/allydeck-app",
 ]
 resolver = "2"
 

@@ -1,0 +1,30 @@
+[package]
+name = "allydeck-app"
+version = "3.0.0"
+edition = "2021"
+description = "AllyDeck v3.0.0 - 100% Native Rust + Dioxus Desktop Console Launcher for Windows 11 FSE Handhelds"
+
+[[bin]]
+name = "AllyDeck"
+path = "src/main.rs"
+
+[build-dependencies]
+winres = "0.1"
+
+[dependencies]
+allydeck-core = { path = "../allydeck-core" }
+dioxus = { version = "0.6", features = ["desktop"] }
+once_cell = "1.20"
+parking_lot = "0.12"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["full"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+  "Win32_Foundation",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }

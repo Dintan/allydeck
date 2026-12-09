@@ -1,14 +1,16 @@
 pub mod directory;
+pub mod gamepad;
 pub mod hardware;
 pub mod launcher;
 pub mod metadata;
 pub mod scanners;
 pub mod server;
+pub mod storage;
 pub mod title_match;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HltbData {
     pub main: u32,
@@ -20,7 +22,7 @@ pub struct HltbData {
     pub game_name: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Game {
     pub id: String,
