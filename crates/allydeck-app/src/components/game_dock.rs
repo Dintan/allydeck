@@ -26,28 +26,50 @@ pub fn trigger_library_scan(mut state: DeckState) {
         let mut found = Vec::new();
         let mut custom = cfg.custom_folders_to_scan.clone();
         custom.extend(cfg.drives_to_scan.clone());
+        let mut pruned_sources: Vec<&'static str> = vec!["sideload"];
 
         if cfg.steam_enabled {
+            pruned_sources.push("steam");
             let c = custom.clone();
             if let Ok(s) = tokio::task::spawn_blocking(move || scan_real_steam_games(&c)).await {
                 found.extend(s);
             }
         }
         if cfg.epic_enabled {
+            pruned_sources.push("epic");
             found.extend(scan_real_epic_games(&custom).await);
         }
         if cfg.gog_enabled {
+            pruned_sources.push("gog");
             found.extend(scan_real_gog_games(&custom).await);
         }
         if cfg.xbox_enabled {
+            pruned_sources.push("xbox");
             found.extend(scan_real_xbox_games().await);
         }
-        if !custom.is_empty() {
-            found.extend(scan_real_directory_games(&custom, cfg.scan_depth).await);
+
+        // Always scan local game folders (standard <Drive>:\Games etc. + custom folders + selected drives),
+        // skipping any directory already claimed by Steam/Epic/GOG/Xbox so there are no duplicates.
+        let store_dirs: std::collections::HashSet<String> = found
+            .iter()
+            .filter_map(|g| g.install_dir.as_ref())
+            .map(|d| d.trim_end_matches('\\').to_lowercase())
+            .collect();
+        let dir_games = scan_real_directory_games(&custom, cfg.scan_depth).await;
+        for dg in dir_games {
+            let norm = dg
+                .install_dir
+                .as_deref()
+                .unwrap_or("")
+                .trim_end_matches('\\')
+                .to_lowercase();
+            if norm.is_empty() || !store_dirs.contains(&norm) {
+                found.push(dg);
+            }
         }
 
         let existing = state.games.read().clone();
-        let merged = merge_scanned_games(existing, found);
+        let merged = merge_scanned_games(existing, found, &pruned_sources);
         let count = merged.len();
         save_games(&merged);
         state.games.set(merged.clone());

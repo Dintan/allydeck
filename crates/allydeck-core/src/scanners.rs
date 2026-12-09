@@ -369,7 +369,11 @@ pub fn scan_real_steam_games(custom_paths: &[String]) -> Vec<Game> {
             }
 
             let common_dir = sa_path.join("common").join(&install_dir_name);
-            let install_dir = if !install_dir_name.is_empty() && common_dir.exists() {
+            // If the game's common/<installdir> folder no longer exists on disk, it was uninstalled
+            if !install_dir_name.is_empty() && !common_dir.exists() {
+                continue;
+            }
+            let install_dir = if !install_dir_name.is_empty() {
                 common_dir.to_string_lossy().to_string()
             } else {
                 sa_path.to_string_lossy().to_string()
@@ -509,7 +513,7 @@ pub async fn scan_real_epic_games(custom_paths: &[String]) -> Vec<Game> {
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string());
 
-            if title.is_empty() || install_loc.is_empty() {
+            if title.is_empty() || install_loc.is_empty() || !Path::new(&install_loc).exists() {
                 continue;
             }
             if app_name.starts_with("UnrealEngine")
@@ -997,28 +1001,70 @@ pub fn find_best_game_executable(game_dir: &Path, max_depth: usize) -> Option<Pa
 pub async fn scan_real_directory_games(directories: &[String], max_depth: usize) -> Vec<Game> {
     let mut games = Vec::new();
     let mut seen_titles = HashSet::new();
+    let mut seen_dirs: HashSet<String> = HashSet::new();
     let container_names = [
         "games",
         "my games",
         "pc games",
         "gog games",
+        "local games",
+        "non-steam games",
         "steamlibrary",
         "epic games",
         "roms",
         "installed games",
     ];
+    let default_drive_subdirs = [
+        "Games",
+        "PC Games",
+        "My Games",
+        "Installed Games",
+        "Local Games",
+        "Non-Steam Games",
+    ];
 
-    let mut to_visit: Vec<PathBuf> = directories
+    let mut root_inputs: Vec<PathBuf> = directories
         .iter()
         .filter(|d| !d.trim().is_empty())
         .map(PathBuf::from)
         .collect();
+
+    // Always probe standard local game folders across all mounted drives so locally
+    // installed (non-Steam/Epic/GOG) games are discovered automatically out of the box.
+    for d in get_mounted_drives() {
+        for sub in default_drive_subdirs {
+            let cand = Path::new(&d.root).join(sub);
+            if cand.exists() && cand.is_dir() && !root_inputs.contains(&cand) {
+                root_inputs.push(cand);
+            }
+        }
+    }
+
+    // Track user-supplied roots so custom folders containing multiple game subfolders get expanded
+    let explicit_roots: HashSet<String> = root_inputs
+        .iter()
+        .map(|p| p.to_string_lossy().trim_end_matches('\\').to_lowercase())
+        .collect();
+
+    let mut to_visit: Vec<PathBuf> = root_inputs;
 
     while let Some(folder_path) = to_visit.pop() {
         if !folder_path.exists() || !folder_path.is_dir() {
             continue;
         }
         let folder_str = folder_path.to_string_lossy().to_string();
+        let norm_key = folder_str.trim_end_matches('\\').to_lowercase();
+        if !seen_dirs.insert(norm_key.clone()) {
+            continue;
+        }
+        // Skip Steam/Xbox internal trees so we never duplicate store-managed titles
+        if norm_key.contains("\\steamapps")
+            || norm_key.contains("\\xboxgames")
+            || norm_key.ends_with("\\steam")
+        {
+            continue;
+        }
+
         let folder_name = folder_path
             .file_name()
             .and_then(|s| s.to_str())
@@ -1026,11 +1072,17 @@ pub async fn scan_real_directory_games(directories: &[String], max_depth: usize)
             .to_string();
         let folder_lower = folder_name.trim().to_lowercase();
 
-        if container_names.contains(&folder_lower.as_str())
+        // Check if this is a drive root, known container, OR an explicit user folder that
+        // has no top-level game executable and instead holds multiple game subdirectories.
+        let is_drive_or_container = container_names.contains(&folder_lower.as_str())
             || folder_str.len() <= 3
             || folder_name.is_empty()
-            || folder_str.ends_with(":\\")
-        {
+            || folder_str.ends_with(":\\");
+
+        let is_explicit_collection = explicit_roots.contains(&norm_key)
+            && find_best_game_executable(&folder_path, 0).is_none();
+
+        if is_drive_or_container || is_explicit_collection {
             if let Ok(entries) = std::fs::read_dir(&folder_path) {
                 for sub in entries.flatten() {
                     if sub.file_type().map(|t| t.is_dir()).unwrap_or(false) {
@@ -1044,7 +1096,10 @@ pub async fn scan_real_directory_games(directories: &[String], max_depth: usize)
         if folder_name.starts_with('$')
             || folder_name.starts_with('.')
             || folder_lower.starts_with("program files")
-            || matches!(folder_lower.as_str(), "windows" | "users" | "appdata")
+            || matches!(
+                folder_lower.as_str(),
+                "windows" | "users" | "appdata" | "programdata" | "steamlibrary" | "xboxgames"
+            )
             || is_non_game_software(&folder_name, &folder_str)
         {
             continue;

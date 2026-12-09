@@ -177,9 +177,32 @@ pub fn save_settings(settings: &AppSettings) {
 
 /// Merges newly scanned games with existing saved games while preserving user customizations
 /// (custom artwork, favorites, hidden flag, playtime, HLTB, metadata edits, and manual games).
-pub fn merge_scanned_games(existing: Vec<Game>, scanned: Vec<Game>) -> Vec<Game> {
+pub fn merge_scanned_games(
+    existing: Vec<Game>,
+    scanned: Vec<Game>,
+    pruned_sources: &[&str],
+) -> Vec<Game> {
+    let fresh_ids: std::collections::HashSet<String> =
+        scanned.iter().map(|g| g.id.clone()).collect();
+
+    // Keep all games EXCEPT uninstalled auto-scanned games whose store/scanner ran
+    // in this scan and no longer reports them. Manual imports (manual_*) are always kept
+    // unless explicitly removed by the user.
     let mut by_id: HashMap<String, Game> = existing
         .into_iter()
+        .filter(|g| {
+            if g.id.starts_with("manual_") {
+                return true;
+            }
+            let src_pruned = pruned_sources
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(&g.source));
+            if src_pruned {
+                fresh_ids.contains(&g.id)
+            } else {
+                true
+            }
+        })
         .map(|g| (g.id.clone(), g))
         .collect();
 
