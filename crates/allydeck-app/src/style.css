@@ -125,12 +125,14 @@ html, body, #main {
   100% { transform: translateX(300%); }
 }
 
-/* ── Root Viewport (Locked 100vw × 100vh) ────────────────────────────────── */
+/* ── Root Viewport (Locked 100% × 100%, DPI-safe, never overflows) ───────── */
 .deck-root {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -179,20 +181,23 @@ html, body, #main {
     linear-gradient(180deg, rgba(8, 9, 12, 0.72) 0%, rgba(8, 9, 12, 0.08) 32%, rgba(8, 9, 12, 0.92) 82%, #08090c 100%);
 }
 
-/* ── Top Navigation Rail ─────────────────────────────────────────────────── */
+/* ── Top Navigation Rail (Optional, strictly bounded to viewport) ────────── */
 .top-rail {
   position: relative;
   z-index: 25;
-  height: 52px;
-  padding: 0 22px;
+  width: 100%;
+  max-width: 100%;
+  height: 50px;
+  padding: 0 18px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
-  background: rgba(8, 9, 12, 0.86);
+  gap: 10px;
+  background: rgba(8, 9, 12, 0.88);
   backdrop-filter: blur(22px);
   border-bottom: 1px solid var(--hairline);
   flex-shrink: 0;
+  overflow: hidden;
 }
 
 .rail-left {
@@ -1193,22 +1198,134 @@ html, body, #main {
   animation: launchIndeterminate 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
-.hud-category-dock {
+/* ── Unified Bottom Floating HUD (Exact v2.1.0 App.tsx Shell) ────────────── */
+.bottom-hud-bar {
   position: relative;
-  z-index: 18;
-  margin: 0 auto 8px;
+  z-index: 30;
+  width: 100%;
+  max-width: 100%;
+  padding: 2px 20px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   padding: 5px 10px;
-  border-radius: 14px;
+  border-radius: 12px;
+  background: rgba(12, 14, 20, 0.92);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+  font-size: 11.5px;
+  color: var(--body);
+  flex-shrink: 0;
+}
+
+.hud-category-dock {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 16px;
   background: rgba(12, 14, 20, 0.92);
   backdrop-filter: blur(18px);
   border: 1px solid rgba(255, 255, 255, 0.11);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.85);
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  flex: 0 1 auto;
+}
+
+.hud-tabs-scroll {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.hud-tab {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: 92vw;
-  overflow-x: auto;
-  animation: modalReveal 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  padding: 4px 10px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 140ms ease;
+}
+
+.hud-tab:hover {
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.hud-tab.active {
+  color: #ffffff;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.15);
+}
+
+.hud-tab-bar {
+  width: 5px;
+  height: 12px;
+  border-radius: 99px;
+  background: var(--crimson);
+  box-shadow: 0 0 8px rgba(225, 29, 72, 0.85);
+  flex-shrink: 0;
+}
+
+.hud-tab-count {
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.15);
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.hud-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.62);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 130ms ease, color 130ms ease;
+}
+
+.hud-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+}
+
+@media (max-width: 1320px) {
+  .search-box { width: 130px; }
+  .rail-btn span { display: none; }
+}
+
+@media (max-width: 960px) {
+  .hud-pill-left { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

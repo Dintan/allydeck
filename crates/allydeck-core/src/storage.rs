@@ -13,9 +13,9 @@ pub struct LayoutSettings {
     pub hero_mode: String,  // "on" | "compact" | "off"
     pub columns_auto: bool,
     pub manual_columns: u32,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub show_header: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub show_footer: bool,
 }
 
@@ -32,8 +32,8 @@ impl Default for LayoutSettings {
             hero_mode: "on".to_string(),
             columns_auto: true,
             manual_columns: 5,
-            show_header: true,
-            show_footer: true,
+            show_header: false,
+            show_footer: false,
         }
     }
 }
