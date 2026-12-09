@@ -29,6 +29,7 @@ pub fn trigger_library_scan(mut state: DeckState) {
         let mut pruned_sources: Vec<&'static str> = vec!["sideload"];
 
         if cfg.steam_enabled {
+            state.scan_status.set("Scanning Steam libraries...".to_string());
             pruned_sources.push("steam");
             let c = custom.clone();
             if let Ok(s) = tokio::task::spawn_blocking(move || scan_real_steam_games(&c)).await {
@@ -36,20 +37,24 @@ pub fn trigger_library_scan(mut state: DeckState) {
             }
         }
         if cfg.epic_enabled {
+            state.scan_status.set("Scanning Epic Games...".to_string());
             pruned_sources.push("epic");
             found.extend(scan_real_epic_games(&custom).await);
         }
         if cfg.gog_enabled {
+            state.scan_status.set("Scanning GOG Galaxy...".to_string());
             pruned_sources.push("gog");
             found.extend(scan_real_gog_games(&custom).await);
         }
         if cfg.xbox_enabled {
+            state.scan_status.set("Scanning Xbox / Game Pass...".to_string());
             pruned_sources.push("xbox");
             found.extend(scan_real_xbox_games().await);
         }
 
         // Always scan local game folders (standard <Drive>:\Games etc. + custom folders + selected drives),
         // skipping any directory already claimed by Steam/Epic/GOG/Xbox so there are no duplicates.
+        state.scan_status.set("Scanning local game folders...".to_string());
         let store_dirs: std::collections::HashSet<String> = found
             .iter()
             .filter_map(|g| g.install_dir.as_ref())
@@ -79,10 +84,15 @@ pub fn trigger_library_scan(mut state: DeckState) {
         state.sfx("success");
         state.notify(format!("Scan complete — {count} games found"));
 
-        // Automatically enrich top visible games missing metadata or HLTB in the background
-        for g in merged.into_iter().filter(|g| !g.is_hidden).take(8) {
+        // Non-blocking background enrichment for games missing covers/metadata/HLTB
+        let to_enrich: Vec<Game> = merged
+            .into_iter()
+            .filter(|g| !g.is_hidden && (g.cover_url.is_none() || g.summary.is_none() || g.hltb.is_none()))
+            .take(24)
+            .collect();
+        for g in to_enrich {
             state.ensure_game_enriched(g);
-            tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(220)).await;
         }
     });
 }

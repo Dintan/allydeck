@@ -1,8 +1,6 @@
 use crate::directory::get_mounted_drives;
-use crate::metadata::{resolve_multi_source_metadata, MetadataSearchOptions};
 use crate::Game;
 use once_cell::sync::Lazy;
-use parking_lot::Mutex;
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -121,42 +119,6 @@ struct CachedArt {
     summary: Option<String>,
     rating: Option<u32>,
     rating_desc: Option<String>,
-}
-
-static ARTWORK_CACHE: Lazy<Mutex<HashMap<String, CachedArt>>> =
-    Lazy::new(|| Mutex::new(HashMap::new()));
-
-async fn resolve_game_artwork(title: &str) -> CachedArt {
-    let key = title.trim().to_lowercase();
-    if let Some(cached) = ARTWORK_CACHE.lock().get(&key).cloned() {
-        return cached;
-    }
-    let res = tokio::time::timeout(
-        std::time::Duration::from_millis(4500),
-        resolve_multi_source_metadata(title, &MetadataSearchOptions::default()),
-    )
-    .await;
-
-    let art = match res {
-        Ok(Some(meta)) => CachedArt {
-            cover_url: meta.cover_url,
-            hero_url: meta.hero_url,
-            logo_url: meta.logo_url,
-            developer: meta.developer.clone(),
-            publisher: meta.publisher.or(meta.developer),
-            release_date: meta.release_date,
-            genres: meta.genres,
-            summary: meta.summary,
-            rating: meta.rating,
-            rating_desc: meta.rating_desc,
-        },
-        _ => CachedArt::default(),
-    };
-
-    if art.cover_url.is_some() || art.developer.is_some() || art.summary.is_some() {
-        ARTWORK_CACHE.lock().insert(key, art.clone());
-    }
-    art
 }
 
 pub fn unescape_vdf_path(raw: &str) -> String {
@@ -569,7 +531,7 @@ pub async fn scan_real_epic_games(custom_paths: &[String]) -> Vec<Game> {
                 .map(|e| Path::new(&install_loc).join(e))
                 .filter(|p| p.exists())
                 .map(|p| p.to_string_lossy().to_string());
-            let art = resolve_game_artwork(&title).await;
+            let art = CachedArt::default();
 
             games.push(Game {
                 id: format!(
@@ -693,7 +655,7 @@ pub async fn scan_real_gog_games(custom_paths: &[String]) -> Vec<Game> {
         };
 
         for (game_id, game_name, install_path, resolved_exe) in reg_entries {
-            let art = resolve_game_artwork(&game_name).await;
+            let art = CachedArt::default();
             let launch_uri = resolved_exe
                 .clone()
                 .unwrap_or_else(|| format!("goggalaxy://openGameView/{game_id}"));
@@ -808,7 +770,7 @@ pub async fn scan_real_gog_games(custom_paths: &[String]) -> Vec<Game> {
                 }
             }
 
-            let art = resolve_game_artwork(&game_name).await;
+            let art = CachedArt::default();
             let launch_uri = primary_exe
                 .clone()
                 .unwrap_or_else(|| format!("goggalaxy://openGameView/{game_id}"));
@@ -895,7 +857,7 @@ pub async fn scan_real_xbox_games() -> Vec<Game> {
                 continue;
             }
             let exe_path = exe_entry.path().to_string_lossy().to_string();
-            let art = resolve_game_artwork(&title).await;
+            let art = CachedArt::default();
 
             games.push(Game {
                 id: format!("xbox_{}", urlencoding::encode(&game_folder_str)),
@@ -949,14 +911,19 @@ pub fn find_best_game_executable(game_dir: &Path, max_depth: usize) -> Option<Pa
         max_depth: usize,
         folder_name: &str,
         out: &mut Vec<(PathBuf, i32)>,
+        visited: &mut usize,
     ) {
-        if depth > max_depth {
+        if depth > max_depth || *visited > 400 {
             return;
         }
         let Ok(entries) = std::fs::read_dir(current) else {
             return;
         };
         for entry in entries.flatten() {
+            *visited += 1;
+            if *visited > 400 {
+                return;
+            }
             let Ok(ft) = entry.file_type() else { continue };
             let name = entry.file_name().to_string_lossy().to_string();
             let lower = name.to_lowercase();
@@ -973,11 +940,12 @@ pub fn find_best_game_executable(game_dir: &Path, max_depth: usize) -> Option<Pa
                             | "support"
                             | "installers"
                             | "crashpad"
+                            | "node_modules"
                     )
                 {
                     continue;
                 }
-                walk(&full, depth + 1, max_depth, folder_name, out);
+                walk(&full, depth + 1, max_depth, folder_name, out, visited);
             } else if ft.is_file() && lower.ends_with(".exe") {
                 if EXECUTABLE_BLACKLIST.iter().any(|b| lower.contains(b)) {
                     continue;
@@ -1027,12 +995,20 @@ pub fn find_best_game_executable(game_dir: &Path, max_depth: usize) -> Option<Pa
         }
     }
 
-    walk(game_dir, 0, max_depth, &folder_name, &mut candidates);
+    let mut visited = 0usize;
+    walk(game_dir, 0, max_depth, &folder_name, &mut candidates, &mut visited);
     candidates.sort_by(|a, b| b.1.cmp(&a.1));
     candidates.into_iter().next().map(|(p, _)| p)
 }
 
 pub async fn scan_real_directory_games(directories: &[String], max_depth: usize) -> Vec<Game> {
+    let dirs_owned = directories.to_vec();
+    tokio::task::spawn_blocking(move || scan_real_directory_games_sync(&dirs_owned, max_depth))
+        .await
+        .unwrap_or_default()
+}
+
+fn scan_real_directory_games_sync(directories: &[String], max_depth: usize) -> Vec<Game> {
     let mut games = Vec::new();
     let mut seen_titles = HashSet::new();
     let mut seen_dirs: HashSet<String> = HashSet::new();
@@ -1083,6 +1059,9 @@ pub async fn scan_real_directory_games(directories: &[String], max_depth: usize)
     let mut to_visit: Vec<PathBuf> = root_inputs;
 
     while let Some(folder_path) = to_visit.pop() {
+        if seen_dirs.len() >= 1000 {
+            break;
+        }
         if !folder_path.exists() || !folder_path.is_dir() {
             continue;
         }
@@ -1161,7 +1140,7 @@ pub async fn scan_real_directory_games(directories: &[String], max_depth: usize)
         }
 
         let exe_str = exe_path.to_string_lossy().to_string();
-        let art = resolve_game_artwork(&clean_title).await;
+        let art = CachedArt::default();
 
         games.push(Game {
             id: format!("game_{}", urlencoding::encode(&folder_str)),
