@@ -302,11 +302,14 @@ fn App() -> Element {
     let mut session_tick = use_signal(|| 0u64);
 
     // Resolve HWND once window is visible, kill Windows 11 1px white DWM border,
-    // and auto-scan on first launch if library is empty
+    // focus window for Windows 11 Xbox Mode (FSE) input routing, and auto-scan if empty
     use_effect(move || {
         let mut st = state;
         spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            let win = dioxus::desktop::window();
+            win.set_focus();
+            let _ = document::eval("document.querySelector('.deck-root')?.focus();");
             let hwnd_opt = st.main_hwnd.read().or_else(find_our_main_hwnd);
             if let Some(hwnd) = hwnd_opt {
                 st.main_hwnd.set(Some(hwnd));
@@ -408,14 +411,109 @@ fn App() -> Element {
         });
     });
 
-    // Full 2D Native Windows XInput gamepad controller loop
+    // Unified Dual-Backend Gamepad Loop:
+    // 1. Native Rust XInput (all 4 slots merged, foreground-gated)
+    // 2. WebView2 WGI/GameInput (navigator.getGamepads()) — REQUIRED for Windows 11 Xbox Mode (FSE)
+    //    where Windows routes controller input to the FSE Home App via GameInput/WGI instead of XInput.
     use_effect(move || {
         let (tx, mut rx) = mpsc::unbounded_channel::<GamepadEvent>();
+
+        // Source 1: Native Rust XInput poller
+        let tx_xinput = tx.clone();
         spawn_xinput_poller(move |ev| {
-            let _ = tx.send(ev);
+            let _ = tx_xinput.send(ev);
         });
+
+        // Source 2: WebView2 WGI/GameInput poller (works inside Windows 11 Xbox Mode / FSE)
+        let tx_wgi = tx.clone();
+        spawn(async move {
+            let mut eval = document::eval(
+                r#"
+                if (!window.__allyWgiStarted) {
+                  window.__allyWgiStarted = true;
+                  let prevBtns = [];
+                  let lastDir = '';
+                  let lastDirTime = 0;
+                  const emit = (ev) => { try { dioxus.send(ev); } catch {} };
+                  const tick = () => {
+                    try {
+                      if (!document.hidden && navigator.getGamepads) {
+                        const pads = Array.from(navigator.getGamepads() || []).filter(g => g && g.connected);
+                        if (pads.length > 0) {
+                          const pressed = new Array(17).fill(false);
+                          let ax = 0, ay = 0;
+                          for (const gp of pads) {
+                            for (let i = 0; i < Math.min(17, gp.buttons.length); i++) {
+                              const b = gp.buttons[i];
+                              if (b && (b.pressed || b.value > 0.5)) pressed[i] = true;
+                            }
+                            if (Math.abs(gp.axes[0] || 0) > Math.abs(ax)) ax = gp.axes[0] || 0;
+                            if (Math.abs(gp.axes[1] || 0) > Math.abs(ay)) ay = gp.axes[1] || 0;
+                          }
+                          if (pressed[0] && !prevBtns[0]) emit('confirm');
+                          if (pressed[1] && !prevBtns[1]) emit('back');
+                          if (pressed[2] && !prevBtns[2]) emit('details');
+                          if (pressed[3] && !prevBtns[3]) emit('favorite');
+                          if (pressed[4] && !prevBtns[4]) emit('prev_tab');
+                          if (pressed[5] && !prevBtns[5]) emit('next_tab');
+                          if (pressed[8] && !prevBtns[8]) emit('settings');
+                          if (pressed[9] && !prevBtns[9]) emit('qam');
+                          if (pressed[16] && !prevBtns[16]) emit('qam');
+                          prevBtns = pressed;
+
+                          const horiz = Math.abs(ax) >= Math.abs(ay);
+                          const dLeft  = pressed[14] || (horiz && ax < -0.5);
+                          const dRight = pressed[15] || (horiz && ax > 0.5);
+                          const dUp    = pressed[12] || (!horiz && ay < -0.55);
+                          const dDown  = pressed[13] || (!horiz && ay > 0.55);
+                          const dir = dLeft ? 'left' : dRight ? 'right' : dUp ? 'up' : dDown ? 'down' : '';
+                          const now = performance.now();
+                          if (dir) {
+                            if (dir !== lastDir || (now - lastDirTime) >= 165) {
+                              emit(dir);
+                              lastDir = dir;
+                              lastDirTime = now;
+                            }
+                          } else {
+                            lastDir = '';
+                          }
+                        } else {
+                          prevBtns = [];
+                          lastDir = '';
+                        }
+                      }
+                    } catch {}
+                    requestAnimationFrame(tick);
+                  };
+                  requestAnimationFrame(tick);
+                }
+                "#,
+            );
+            while let Ok(msg) = eval.recv::<String>().await {
+                let ev = match msg.as_str() {
+                    "up" => Some(GamepadEvent::Up),
+                    "down" => Some(GamepadEvent::Down),
+                    "left" => Some(GamepadEvent::Left),
+                    "right" => Some(GamepadEvent::Right),
+                    "confirm" => Some(GamepadEvent::Confirm),
+                    "back" => Some(GamepadEvent::Back),
+                    "details" => Some(GamepadEvent::Details),
+                    "favorite" => Some(GamepadEvent::Favorite),
+                    "prev_tab" => Some(GamepadEvent::PrevTab),
+                    "next_tab" => Some(GamepadEvent::NextTab),
+                    "qam" => Some(GamepadEvent::Qam),
+                    "settings" => Some(GamepadEvent::Settings),
+                    _ => None,
+                };
+                if let Some(e) = ev {
+                    let _ = tx_wgi.send(e);
+                }
+            }
+        });
+
         let mut st = state;
         spawn(async move {
+            let mut last_ev: Option<(GamepadEvent, std::time::Instant)> = None;
             let library_tabs = [
                 "all",
                 "favorites",
@@ -436,6 +534,14 @@ fn App() -> Element {
             ];
 
             while let Some(ev) = rx.recv().await {
+                // Deduplicate simultaneous XInput + WGI/GameInput events within 80ms
+                let now = std::time::Instant::now();
+                if let Some((prev_ev, prev_t)) = last_ev {
+                    if prev_ev == ev && now.duration_since(prev_t).as_millis() < 80 {
+                        continue;
+                    }
+                }
+                last_ev = Some((ev, now));
                 // Fullscreen Now Playing Overlay takes priority when visible
                 if *st.show_now_playing_overlay.read() && st.session.read().is_some() {
                     match ev {

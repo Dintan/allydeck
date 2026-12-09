@@ -14,7 +14,8 @@ pub enum GamepadEvent {
     Settings, // Back / View
 }
 
-/// Native Windows XInput gamepad poller (no browser Gamepad API quirks, works even right after FSE focus).
+/// Native Windows XInput gamepad poller (merges all 4 slots and gates on foreground PID
+/// so in-game inputs never bleed into AllyDeck).
 #[cfg(windows)]
 pub fn spawn_xinput_poller<F>(on_event: F)
 where
@@ -28,8 +29,10 @@ where
         XINPUT_GAMEPAD_DPAD_UP, XINPUT_GAMEPAD_LEFT_SHOULDER, XINPUT_GAMEPAD_RIGHT_SHOULDER,
         XINPUT_GAMEPAD_START, XINPUT_GAMEPAD_X, XINPUT_GAMEPAD_Y, XINPUT_STATE,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
     const DEADZONE: i16 = 14000;
+    let my_pid = std::process::id();
 
     thread::Builder::new()
         .name("xinput-poller".to_string())
@@ -41,24 +44,50 @@ where
             loop {
                 thread::sleep(Duration::from_millis(16));
 
-                let mut active_state: Option<XINPUT_STATE> = None;
+                // Only process XInput while AllyDeck owns the foreground window
+                let is_foreground = unsafe {
+                    let fg = GetForegroundWindow();
+                    if fg.0.is_null() {
+                        false
+                    } else {
+                        let mut fg_pid = 0u32;
+                        GetWindowThreadProcessId(fg, Some(&mut fg_pid));
+                        fg_pid == my_pid
+                    }
+                };
+                if !is_foreground {
+                    prev_buttons = 0xFFFF;
+                    last_dir = (0, 0);
+                    continue;
+                }
+
+                // Merge all 4 XInput controller slots (0..4) instead of stopping at slot 0
+                let mut any_connected = false;
+                let mut btns = 0u16;
+                let mut best_lx = 0i16;
+                let mut best_ly = 0i16;
+
                 for idx in 0..4u32 {
                     let mut st = XINPUT_STATE::default();
                     let res = unsafe { XInputGetState(idx, &mut st) };
                     if res == 0 {
-                        active_state = Some(st);
-                        break;
+                        any_connected = true;
+                        btns |= st.Gamepad.wButtons.0;
+                        if st.Gamepad.sThumbLX.saturating_abs() > best_lx.saturating_abs() {
+                            best_lx = st.Gamepad.sThumbLX;
+                        }
+                        if st.Gamepad.sThumbLY.saturating_abs() > best_ly.saturating_abs() {
+                            best_ly = st.Gamepad.sThumbLY;
+                        }
                     }
                 }
 
-                let Some(st) = active_state else {
+                if !any_connected {
                     prev_buttons = 0;
                     last_dir = (0, 0);
                     continue;
-                };
+                }
 
-                let gp = st.Gamepad;
-                let btns = gp.wButtons.0;
                 let pressed = btns & !prev_buttons;
                 prev_buttons = btns;
 
@@ -90,14 +119,14 @@ where
                 // Directional input (D-Pad + Left Stick with repeat delay)
                 let mut dx = 0i8;
                 let mut dy = 0i8;
-                if (btns & XINPUT_GAMEPAD_DPAD_LEFT.0) != 0 || gp.sThumbLX < -DEADZONE {
+                if (btns & XINPUT_GAMEPAD_DPAD_LEFT.0) != 0 || best_lx < -DEADZONE {
                     dx = -1;
-                } else if (btns & XINPUT_GAMEPAD_DPAD_RIGHT.0) != 0 || gp.sThumbLX > DEADZONE {
+                } else if (btns & XINPUT_GAMEPAD_DPAD_RIGHT.0) != 0 || best_lx > DEADZONE {
                     dx = 1;
                 }
-                if (btns & XINPUT_GAMEPAD_DPAD_UP.0) != 0 || gp.sThumbLY > DEADZONE {
+                if (btns & XINPUT_GAMEPAD_DPAD_UP.0) != 0 || best_ly > DEADZONE {
                     dy = -1;
-                } else if (btns & XINPUT_GAMEPAD_DPAD_DOWN.0) != 0 || gp.sThumbLY < -DEADZONE {
+                } else if (btns & XINPUT_GAMEPAD_DPAD_DOWN.0) != 0 || best_ly < -DEADZONE {
                     dy = 1;
                 }
 
