@@ -8,8 +8,8 @@ use allydeck_core::gamepad::{spawn_xinput_poller, GamepadEvent};
 use allydeck_core::hardware::dialogs::pick_executable;
 use allydeck_core::hardware::power::system_power;
 use allydeck_core::hardware::process::{
-    focus_game_window, is_directory_active, is_pid_alive, kill_game,
-    set_native_borderless_fullscreen, sweep_store_popups,
+    apply_dark_dwm_borderless, focus_game_window, is_directory_active, is_pid_alive, kill_game,
+    sweep_store_popups,
 };
 use allydeck_core::hardware::HardwareManager;
 use allydeck_core::storage::{create_manual_game, custom_artwork_dir, save_games};
@@ -252,11 +252,11 @@ fn main() {
         .with_title("AllyDeck")
         .with_inner_size(LogicalSize::new(1280.0, 720.0))
         .with_decorations(false)
-        .with_maximized(true)
         .with_fullscreen(Some(Fullscreen::Borderless(None)));
 
     let config = Config::new()
         .with_window(window)
+        .with_background_color((8, 9, 12, 255))
         .with_custom_head(format!(
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\"><style>{STYLE_CSS}</style>"
         ))
@@ -301,17 +301,16 @@ fn App() -> Element {
     let mut bg_active_a = use_signal(|| true);
     let mut session_tick = use_signal(|| 0u64);
 
-    // Resolve HWND once window is visible, snap to exact monitor physical rect (DPI-safe),
+    // Resolve HWND once window is visible, kill Windows 11 1px white DWM border,
     // and auto-scan on first launch if library is empty
     use_effect(move || {
         let mut st = state;
         spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
             let hwnd_opt = st.main_hwnd.read().or_else(find_our_main_hwnd);
             if let Some(hwnd) = hwnd_opt {
                 st.main_hwnd.set(Some(hwnd));
-                let now_fs = set_native_borderless_fullscreen(hwnd, true);
-                st.is_fullscreen.set(now_fs);
+                apply_dark_dwm_borderless(hwnd);
             }
             if st.games.read().is_empty() {
                 trigger_library_scan(st);

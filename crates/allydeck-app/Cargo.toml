@@ -1,6 +1,6 @@
 [package]
 name = "allydeck-app"
-version = "3.2.5"
+version = "3.2.6"
 edition = "2021"
 description = "AllyDeck v3.0.0 - 100% Native Rust + Dioxus Desktop Console Launcher for Windows 11 FSE Handhelds"
 

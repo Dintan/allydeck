@@ -1,4 +1,4 @@
-<?xml Version="3.2.5.0" encoding="utf-8"?>
+<?xml Version="3.2.6.0" encoding="utf-8"?>
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -16,7 +16,7 @@
   <Identity
     Name="Antigravity.AllyDeck"
     Publisher="CN=DDCC7751-898D-4BC9-B80C-4AA73E5D5762"
-    Version="3.2.5.0"
+    Version="3.2.6.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
@@ -27,7 +27,7 @@
   </Properties>
 
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="3.2.5.0" MaxVersionTested="10.0.26200.7653" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="3.2.6.0" MaxVersionTested="10.0.26200.7653" />
   </Dependencies>
 
   <Resources>

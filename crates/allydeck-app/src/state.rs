@@ -1,5 +1,5 @@
 use crate::sound::play_sound;
-use allydeck_core::hardware::process::{is_native_fullscreen, set_native_borderless_fullscreen};
+use allydeck_core::hardware::process::apply_dark_dwm_borderless;
 use allydeck_core::hardware::HardwareManager;
 use allydeck_core::metadata::{
     fetch_hltb_metadata, resolve_multi_source_metadata, search_store_artwork,
@@ -7,12 +7,13 @@ use allydeck_core::metadata::{
 };
 use allydeck_core::storage::{load_games, load_settings, save_games, save_settings, AppSettings};
 use allydeck_core::{Game, HardwareTelemetry, HltbData, SystemDrive};
+use dioxus::desktop::LogicalSize;
 use dioxus::prelude::*;
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.5";
+pub const APP_VERSION: &str = "3.2.6";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -84,7 +85,7 @@ impl DeckState {
         let initial_games = load_games();
         let initial_settings = load_settings();
         let initial_drives = allydeck_core::directory::get_mounted_drives();
-        let initial_fs = main_hwnd.map(is_native_fullscreen).unwrap_or(true);
+        let initial_fs = true;
 
         Self {
             hw: Signal::new(hw),
@@ -133,16 +134,22 @@ impl DeckState {
     }
 
     pub fn toggle_fullscreen(&mut self) {
-        let hwnd = self.main_hwnd.read().unwrap_or(0);
+        let win = dioxus::desktop::window();
         let target = !*self.is_fullscreen.read();
-        if hwnd != 0 {
-            let now_fs = set_native_borderless_fullscreen(hwnd, target);
-            self.is_fullscreen.set(now_fs);
+        if target {
+            win.set_maximized(false);
+            win.set_decorations(false);
+            win.set_fullscreen(true);
+            if let Some(hwnd) = *self.main_hwnd.read() {
+                apply_dark_dwm_borderless(hwnd);
+            }
         } else {
-            let win = dioxus::desktop::window();
-            win.set_fullscreen(target);
-            self.is_fullscreen.set(target);
+            win.set_fullscreen(false);
+            win.set_maximized(false);
+            win.set_decorations(true);
+            win.set_inner_size(LogicalSize::new(1280.0, 720.0));
         }
+        self.is_fullscreen.set(target);
         self.sfx("select");
     }
 

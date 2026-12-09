@@ -445,6 +445,35 @@ pub mod imp {
         }
     }
 
+    pub fn apply_dark_dwm_borderless(hwnd_raw: isize) {
+        if hwnd_raw == 0 {
+            return;
+        }
+        use windows::core::{s, w};
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+
+        type DwmSetAttrFn = unsafe extern "system" fn(HWND, u32, *const std::ffi::c_void, u32) -> i32;
+        unsafe {
+            let Ok(hmod) = LoadLibraryW(w!("dwmapi.dll")) else {
+                return;
+            };
+            let Some(proc) = GetProcAddress(hmod, s!("DwmSetWindowAttribute")) else {
+                return;
+            };
+            let dwm_set: DwmSetAttrFn = std::mem::transmute(proc);
+            let hwnd = HWND(hwnd_raw as *mut _);
+            // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
+            let dark: u32 = 1;
+            let _ = dwm_set(hwnd, 20, &dark as *const u32 as *const _, 4);
+            // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE (kills Win11 1px white border)
+            let no_border: u32 = 0xFFFF_FFFE;
+            let _ = dwm_set(hwnd, 34, &no_border as *const u32 as *const _, 4);
+            // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1
+            let no_round: u32 = 1;
+            let _ = dwm_set(hwnd, 33, &no_round as *const u32 as *const _, 4);
+        }
+    }
+
     pub fn is_native_fullscreen(hwnd_raw: isize) -> bool {
         if hwnd_raw == 0 {
             return false;
@@ -482,13 +511,14 @@ pub mod imp {
     pub fn set_native_borderless_fullscreen(_hwnd_raw: isize, fullscreen: bool) -> bool {
         fullscreen
     }
+    pub fn apply_dark_dwm_borderless(_hwnd_raw: isize) {}
     pub fn is_native_fullscreen(_hwnd_raw: isize) -> bool {
         true
     }
 }
 
 pub use imp::{
-    find_ubisoft_popup_window, focus_game_window, is_directory_active, is_native_fullscreen,
-    is_pid_alive, is_window_still_visible, kill_game, send_ctrl_v_and_enter,
-    set_native_borderless_fullscreen, sweep_store_popups,
+    apply_dark_dwm_borderless, find_ubisoft_popup_window, focus_game_window,
+    is_directory_active, is_native_fullscreen, is_pid_alive, is_window_still_visible, kill_game,
+    send_ctrl_v_and_enter, set_native_borderless_fullscreen, sweep_store_popups,
 };
