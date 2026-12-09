@@ -1,4 +1,4 @@
-use crate::{allydeck_user_dir, Game};
+use crate::{allydeck_user_dir, Game, HltbData};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -137,6 +137,274 @@ pub fn custom_artwork_dir() -> PathBuf {
     dir
 }
 
+fn vault_path() -> PathBuf {
+    allydeck_user_dir().join("metadata_vault.json")
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GameMetaEntry {
+    pub title: Option<String>,
+    pub is_favorite: bool,
+    pub is_hidden: bool,
+    pub cover_url: Option<String>,
+    pub square_cover_url: Option<String>,
+    pub hero_url: Option<String>,
+    pub logo_url: Option<String>,
+    pub summary: Option<String>,
+    pub developer: Option<String>,
+    pub publisher: Option<String>,
+    pub release_date: Option<String>,
+    pub rating: Option<u32>,
+    pub rating_desc: Option<String>,
+    pub genres: Option<Vec<String>>,
+    pub play_time_minutes: u32,
+    pub last_played: Option<u64>,
+    pub hltb: Option<HltbData>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MetadataVault {
+    #[serde(default)]
+    pub data: HashMap<String, GameMetaEntry>,
+    #[serde(default)]
+    pub aliases: HashMap<String, String>,
+}
+
+fn norm_alnum_key(s: &str) -> Option<String> {
+    let clean: String = s
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    if clean.len() >= 2 {
+        Some(clean)
+    } else {
+        None
+    }
+}
+
+/// Strips the leading drive letter (`D:\Games\Foo` -> `games\foo`) so vault entries
+/// survive removable MicroSD / USB drives remounting on a different drive letter.
+fn rel_path_key(dir: Option<&str>) -> Option<String> {
+    let d = dir?.trim().replace('/', "\\");
+    let stripped = if d.len() >= 3 && d.as_bytes()[1] == b':' {
+        d[2..].trim_start_matches('\\')
+    } else {
+        d.trim_start_matches('\\')
+    };
+    let lower = stripped.trim_end_matches('\\').to_lowercase();
+    if lower.len() >= 3 {
+        Some(lower)
+    } else {
+        None
+    }
+}
+
+fn folder_base_key(dir: Option<&str>) -> Option<String> {
+    let base = Path::new(dir?).file_name()?.to_str()?.trim().to_lowercase();
+    if base.len() >= 2
+        && !matches!(
+            base.as_str(),
+            "games" | "pc games" | "my games" | "content" | "bin" | "binaries" | "win64" | "win32"
+        )
+    {
+        Some(base)
+    } else {
+        None
+    }
+}
+
+fn exe_base_key(exe: Option<&str>) -> Option<String> {
+    let base = Path::new(exe?).file_name()?.to_str()?.trim().to_lowercase();
+    if base.ends_with(".exe")
+        && !matches!(
+            base.as_str(),
+            "game.exe" | "launcher.exe" | "start.exe" | "play.exe" | "shipping.exe"
+        )
+    {
+        Some(base)
+    } else {
+        None
+    }
+}
+
+fn load_vault() -> MetadataVault {
+    let Ok(raw) = std::fs::read_to_string(vault_path()) else {
+        return MetadataVault::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+fn save_vault(vault: &MetadataVault) {
+    if let Ok(json) = serde_json::to_string_pretty(vault) {
+        let path = vault_path();
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, &json).is_ok() {
+            let _ = std::fs::rename(&tmp, &path);
+        } else {
+            let _ = std::fs::write(&path, &json);
+        }
+    }
+}
+
+fn vault_lookup_canonical(vault: &MetadataVault, game: &Game) -> Option<String> {
+    if let Some(c) = vault.aliases.get(&format!("id:{}", game.id.to_lowercase())) {
+        return Some(c.clone());
+    }
+    if let Some(rk) = rel_path_key(game.install_dir.as_deref()) {
+        if let Some(c) = vault.aliases.get(&format!("rel:{rk}")) {
+            return Some(c.clone());
+        }
+    }
+    if let Some(fk) = folder_base_key(game.install_dir.as_deref()) {
+        if let Some(c) = vault.aliases.get(&format!("folder:{fk}")) {
+            return Some(c.clone());
+        }
+    }
+    if let Some(ek) = exe_base_key(game.executable_path.as_deref()) {
+        if let Some(c) = vault.aliases.get(&format!("exe:{ek}")) {
+            return Some(c.clone());
+        }
+    }
+    if let Some(tk) = norm_alnum_key(&game.title) {
+        if let Some(c) = vault.aliases.get(&format!("title:{tk}")) {
+            return Some(c.clone());
+        }
+    }
+    None
+}
+
+fn vault_upsert_game(vault: &mut MetadataVault, game: &Game) {
+    let has_any_meta = game.is_favorite
+        || game.is_hidden
+        || game.play_time_minutes > 0
+        || game.last_played.is_some()
+        || game.cover_url.is_some()
+        || game.square_cover_url.is_some()
+        || game.hero_url.is_some()
+        || game.logo_url.is_some()
+        || game.summary.is_some()
+        || game.developer.is_some()
+        || game.publisher.is_some()
+        || game.release_date.is_some()
+        || game.rating.is_some()
+        || game.genres.as_ref().map(|g| !g.is_empty()).unwrap_or(false)
+        || game.hltb.is_some();
+    if !has_any_meta {
+        return;
+    }
+
+    let canonical = vault_lookup_canonical(vault, game).unwrap_or_else(|| game.id.clone());
+    let entry = GameMetaEntry {
+        title: if game.title.trim().is_empty() {
+            None
+        } else {
+            Some(game.title.clone())
+        },
+        is_favorite: game.is_favorite,
+        is_hidden: game.is_hidden,
+        cover_url: game.cover_url.clone(),
+        square_cover_url: game.square_cover_url.clone(),
+        hero_url: game.hero_url.clone(),
+        logo_url: game.logo_url.clone(),
+        summary: game.summary.clone(),
+        developer: game.developer.clone(),
+        publisher: game.publisher.clone(),
+        release_date: game.release_date.clone(),
+        rating: game.rating,
+        rating_desc: game.rating_desc.clone(),
+        genres: game.genres.clone(),
+        play_time_minutes: game.play_time_minutes,
+        last_played: game.last_played,
+        hltb: game.hltb.clone(),
+    };
+    vault.data.insert(canonical.clone(), entry);
+
+    // Register all resilient aliases so drive letter changes or re-scans always find this entry
+    vault
+        .aliases
+        .insert(format!("id:{}", game.id.to_lowercase()), canonical.clone());
+    if let Some(rk) = rel_path_key(game.install_dir.as_deref()) {
+        vault.aliases.insert(format!("rel:{rk}"), canonical.clone());
+    }
+    if let Some(fk) = folder_base_key(game.install_dir.as_deref()) {
+        vault
+            .aliases
+            .insert(format!("folder:{fk}"), canonical.clone());
+    }
+    if let Some(ek) = exe_base_key(game.executable_path.as_deref()) {
+        vault.aliases.insert(format!("exe:{ek}"), canonical.clone());
+    }
+    if let Some(tk) = norm_alnum_key(&game.title) {
+        vault
+            .aliases
+            .insert(format!("title:{tk}"), canonical.clone());
+    }
+}
+
+fn vault_hydrate_game(vault: &MetadataVault, game: &mut Game) {
+    let Some(canonical) = vault_lookup_canonical(vault, game) else {
+        return;
+    };
+    let Some(meta) = vault.data.get(&canonical) else {
+        return;
+    };
+
+    if let Some(ref t) = meta.title {
+        if !t.trim().is_empty() {
+            game.title = t.clone();
+        }
+    }
+    if meta.is_favorite {
+        game.is_favorite = true;
+    }
+    if meta.is_hidden {
+        game.is_hidden = true;
+    }
+    if meta.cover_url.is_some() {
+        game.cover_url = meta.cover_url.clone();
+    }
+    if meta.square_cover_url.is_some() {
+        game.square_cover_url = meta.square_cover_url.clone();
+    }
+    if meta.hero_url.is_some() {
+        game.hero_url = meta.hero_url.clone();
+    }
+    if meta.logo_url.is_some() {
+        game.logo_url = meta.logo_url.clone();
+    }
+    if meta.summary.is_some() {
+        game.summary = meta.summary.clone();
+    }
+    if meta.developer.is_some() {
+        game.developer = meta.developer.clone();
+    }
+    if meta.publisher.is_some() {
+        game.publisher = meta.publisher.clone();
+    }
+    if meta.release_date.is_some() {
+        game.release_date = meta.release_date.clone();
+    }
+    if meta.rating.is_some() {
+        game.rating = meta.rating;
+        game.rating_desc = meta.rating_desc.clone();
+    }
+    if meta.genres.as_ref().map(|g| !g.is_empty()).unwrap_or(false) {
+        game.genres = meta.genres.clone();
+    }
+    if meta.play_time_minutes > game.play_time_minutes {
+        game.play_time_minutes = meta.play_time_minutes;
+    }
+    if meta.last_played.unwrap_or(0) > game.last_played.unwrap_or(0) {
+        game.last_played = meta.last_played;
+    }
+    if meta.hltb.is_some() {
+        game.hltb = meta.hltb.clone();
+    }
+}
+
 pub fn load_games() -> Vec<Game> {
     let Ok(raw) = std::fs::read_to_string(library_path()) else {
         return vec![];
@@ -154,6 +422,13 @@ pub fn save_games(games: &[Game]) {
             let _ = std::fs::write(&path, &json);
         }
     }
+    // Mirror all user customizations into the permanent Metadata Vault so drive
+    // disconnects/remounts never lose custom artwork, metadata, HLTB, or playtime.
+    let mut vault = load_vault();
+    for g in games {
+        vault_upsert_game(&mut vault, g);
+    }
+    save_vault(&vault);
 }
 
 pub fn load_settings() -> AppSettings {
@@ -182,10 +457,19 @@ pub fn merge_scanned_games(
     scanned: Vec<Game>,
     pruned_sources: &[&str],
 ) -> Vec<Game> {
+    // 1. Snapshot ALL existing games into the permanent Metadata Vault BEFORE pruning
+    //    so disconnecting a secondary drive or uninstalling/reinstalling never loses
+    //    custom covers, square tiles, hero banners, logos, metadata, HLTB, or playtime.
+    let mut vault = load_vault();
+    for g in &existing {
+        vault_upsert_game(&mut vault, g);
+    }
+    save_vault(&vault);
+
     let fresh_ids: std::collections::HashSet<String> =
         scanned.iter().map(|g| g.id.clone()).collect();
 
-    // Keep all games EXCEPT uninstalled auto-scanned games whose store/scanner ran
+    // Keep all games EXCEPT uninstalled/disconnected auto-scanned games whose scanner ran
     // in this scan and no longer reports them. Manual imports (manual_*) are always kept
     // unless explicitly removed by the user.
     let mut by_id: HashMap<String, Game> = existing
@@ -206,7 +490,7 @@ pub fn merge_scanned_games(
         .map(|g| (g.id.clone(), g))
         .collect();
 
-    for fresh in scanned {
+    for mut fresh in scanned {
         if let Some(prev) = by_id.get_mut(&fresh.id) {
             if prev.cover_url.is_none() {
                 prev.cover_url = fresh.cover_url;
@@ -247,6 +531,9 @@ pub fn merge_scanned_games(
                 }
             }
         } else {
+            // 2. Hydrate newly re-discovered games (e.g. reconnected MicroSD / external SSD,
+            //    even on a different drive letter!) directly from the permanent Metadata Vault.
+            vault_hydrate_game(&vault, &mut fresh);
             by_id.insert(fresh.id.clone(), fresh);
         }
     }
