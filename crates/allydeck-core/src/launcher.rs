@@ -1,5 +1,5 @@
 use crate::hardware::power::is_process_elevated;
-use crate::hardware::process::is_pid_alive;
+use crate::hardware::process::{is_directory_active, is_pid_alive};
 use crate::scanners::read_steam_registry_paths;
 use regex::Regex;
 use serde::Serialize;
@@ -138,6 +138,23 @@ pub async fn launch_real_process(launch_uri: &str) -> LaunchResult {
     }
 
     let exe_path = PathBuf::from(target_exe.replace('/', "\\"));
+    let ext_lower = exe_path
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+
+    // Shortcuts (.lnk/.url) and scripts (.bat/.cmd) hand off to Windows Shell via explorer.exe
+    if matches!(ext_lower.as_str(), "lnk" | "url" | "bat" | "cmd") {
+        let _ = spawn_detached("explorer.exe", &[&exe_path.to_string_lossy()], None, true);
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        return LaunchResult {
+            success: true,
+            pid: None,
+            error: None,
+        };
+    }
+
     let game_dir = exe_path.parent().map(Path::to_path_buf);
     let arg_refs: Vec<&str> = target_args.iter().map(|s| s.as_str()).collect();
 
@@ -147,20 +164,41 @@ pub async fn launch_real_process(launch_uri: &str) -> LaunchResult {
         game_dir.as_deref(),
         false,
     ) {
-        Ok(child) => {
+        Ok(mut child) => {
             let pid = child.id();
-            tokio::time::sleep(Duration::from_millis(450)).await;
+            tokio::time::sleep(Duration::from_millis(550)).await;
             if is_pid_alive(pid) {
-                LaunchResult {
+                return LaunchResult {
                     success: true,
                     pid: Some(pid),
+                    error: None,
+                };
+            }
+
+            // Many PC games (Unreal bootstrappers, launchers, DRM wrappers) spawn a child
+            // process (e.g. Binaries\Win64\*-Shipping.exe) and exit cleanly with code 0.
+            let dir_alive = game_dir
+                .as_deref()
+                .map(|d| is_directory_active(&d.to_string_lossy()))
+                .unwrap_or(false);
+            let exited_cleanly = child
+                .try_wait()
+                .ok()
+                .flatten()
+                .map(|st| st.success())
+                .unwrap_or(false);
+
+            if dir_alive || exited_cleanly {
+                LaunchResult {
+                    success: true,
+                    pid: None,
                     error: None,
                 }
             } else {
                 LaunchResult {
                     success: false,
                     pid: None,
-                    error: Some("Process exited immediately after launch".to_string()),
+                    error: Some("Process exited with an error immediately after launch".to_string()),
                 }
             }
         }
