@@ -7,70 +7,104 @@ use regex::Regex;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-const UTILITY_BLACKLIST: &[&str] = &[
-    "program files", "program files (x86)", "windows", "system32", "syswow64",
-    "appdata", "system volume information", "$recycle.bin", "recovery", "perflogs",
-    "programdata", "common files", "msocache", "config.msi", "users",
-    "playnite", "playnitefse", "playnitefse_app", "playnitefse_installer", "playnitefse app", "playnitefse installer",
-    "stabilitymatrix", "uesaveeditor", "saveeditor", "modorganizer",
-    "vortex", "cheatengine", "fluffy", "weimod", "trainer", "dxsetup", "reshade",
-    "blender", "blender addons", "biglybt", "bittorrent", "utorrent", "qbittorrent", "transmission",
-    "chrome", "firefox", "vlc", "obs", "discord", "spotify", "slack", "zoom", "teams",
-    "visual studio", "vscode", "notepad", "calculator", "7-zip", "winrar",
-    "msi afterburner", "hwinfo", "cpu-z", "gpu-z", "onedrive", "dropbox",
-    "google drive", "my drive", "gdrive", "icloud", "calibre", "geist_mono", "fonts",
-    "office", "excel", "word", "powerpoint", "outlook", "acrobat", "adobe",
-    "powershell", "terminal", "docker", "virtualbox", "vmware", "anydesk", "teamviewer",
-    "wallpaper engine", "wallpaper-engine", "claude", "claude code", "claude-code",
-    "claude-code-main", "claude code main", "node_modules", "github", "git", "tmp", "temp",
+// Universal Windows OS & runtime directories (present on every Windows installation)
+const WINDOWS_SYSTEM_DIRS: &[&str] = &[
+    "windows",
+    "system32",
+    "syswow64",
+    "program files",
+    "program files (x86)",
+    "programdata",
+    "appdata",
+    "users",
+    "common files",
+    "system volume information",
+    "$recycle.bin",
+    "recovery",
+    "perflogs",
+    "msocache",
+    "config.msi",
+    "node_modules",
+    "temp",
+    "tmp",
 ];
 
+// Generic container folder names that hold multiple game subfolders rather than being a single game
 const CONTAINER_TITLES: &[&str] = &[
-    "games", "pc games", "my games", "steamlibrary", "epic games", "roms",
-    "installed games", "game", "binaries", "win64", "win32", "content", "launcher", "bin",
-    "my drive", "google drive", "onedrive", "dropbox", "drives", "drive",
+    "games",
+    "pc games",
+    "my games",
+    "local games",
+    "non-steam games",
+    "installed games",
+    "gog games",
+    "steamlibrary",
+    "epic games",
+    "roms",
+    "game",
+    "binaries",
+    "win64",
+    "win32",
+    "content",
+    "launcher",
+    "bin",
 ];
 
+// Generic Windows installer, redistributable, crash reporter & anti-cheat helper executables
 const EXECUTABLE_BLACKLIST: &[&str] = &[
-    "unins", "setup", "dxsetup", "vcredist", "dotnet", "oalinst", "directx",
-    "crashpad", "crashreport", "crashhandler", "unitycrashhandler", "epicgames",
-    "socialclub", "easyanticheat", "battleye", "dowser", "saveeditor", "matrix",
-    "playnite", "patcher", "updater", "launcher_helper", "helper", "cef",
-    "webview", "d3d11", "d3d12", "steam_api", "gog", "redist", "benchmark",
-    "dedicated", "server", "config", "install", "repair",
+    "unins",
+    "setup",
+    "dxsetup",
+    "vcredist",
+    "dotnet",
+    "oalinst",
+    "directx",
+    "crashpad",
+    "crashreport",
+    "crashhandler",
+    "unitycrashhandler",
+    "easyanticheat",
+    "battleye",
+    "redist",
+    "patcher",
+    "updater",
+    "launcher_helper",
+    "helper",
+    "cef",
+    "webview",
+    "benchmark",
+    "dedicated",
+    "server",
+    "config",
+    "install",
+    "repair",
 ];
 
 pub fn is_non_game_software(title: &str, file_path: &str) -> bool {
-    let t = title.to_lowercase();
-    let t = t.trim();
-    let folder_base = Path::new(file_path)
+    let t = title.trim().to_lowercase();
+    let p = Path::new(file_path);
+    let folder_base = p
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("")
+        .trim()
         .to_lowercase();
-    let folder_base = folder_base.trim();
 
-    if CONTAINER_TITLES.contains(&t) || CONTAINER_TITLES.contains(&folder_base) {
+    if CONTAINER_TITLES.contains(&t.as_str()) || CONTAINER_TITLES.contains(&folder_base.as_str()) {
         return true;
     }
-    if UTILITY_BLACKLIST.contains(&t) || UTILITY_BLACKLIST.contains(&folder_base) {
-        return true;
-    }
-    if folder_base.ends_with("-main")
-        || folder_base.ends_with("-master")
-        || folder_base.ends_with("-dev")
-        || folder_base.starts_with("claude-")
-        || folder_base.starts_with("claude_")
-        || t.starts_with("claude code")
-        || t.starts_with("claude-code")
-        || t == "my drive"
+    if WINDOWS_SYSTEM_DIRS.contains(&t.as_str())
+        || WINDOWS_SYSTEM_DIRS.contains(&folder_base.as_str())
     {
         return true;
     }
-    for b in UTILITY_BLACKLIST {
-        if folder_base.starts_with(&format!("{b}-")) || folder_base.starts_with(&format!("{b}_")) {
-            return true;
-        }
+    // Skip source-code repositories generically without hardcoding repo names
+    if p.is_dir()
+        && (p.join(".git").exists()
+            || p.join("Cargo.toml").exists()
+            || p.join("package.json").exists())
+    {
+        return true;
     }
     false
 }
