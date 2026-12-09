@@ -29,6 +29,7 @@ pub fn DetailModal() -> Element {
     let mut hltb_query = use_signal(|| game.title.clone());
     let mut hltb_loading = use_signal(|| false);
     let mut hltb_results = use_signal(Vec::<HltbResult>::new);
+    let mut hltb_status = use_signal(|| Option::<String>::None);
     let mut hltb_auto_tried = use_signal(|| false);
 
     // Editable metadata & launch fields
@@ -364,13 +365,34 @@ pub fn DetailModal() -> Element {
                             }
                         }
 
-                        // Manual HLTB Search Input
+                        // Manual HLTB Search Input (supports title, HLTB URL, or numeric ID)
                         div { style: "display:flex;gap:8px;margin-top:4px;",
                             input {
                                 class: "text-input",
-                                placeholder: "Search HowLongToBeat manually...",
+                                placeholder: "Search HowLongToBeat by title, URL, or game ID...",
                                 value: "{hltb_query}",
                                 oninput: move |ev| hltb_query.set(ev.value()),
+                                onkeydown: move |ev| {
+                                    if ev.key() == Key::Enter && !*hltb_loading.read() {
+                                        let q = hltb_query.read().trim().to_string();
+                                        if q.is_empty() {
+                                            return;
+                                        }
+                                        state.sfx("select");
+                                        hltb_loading.set(true);
+                                        hltb_status.set(None);
+                                        spawn(async move {
+                                            let res = search_hltb_candidates(&q).await;
+                                            if res.is_empty() {
+                                                hltb_status.set(Some(format!("No HowLongToBeat matches found for \"{q}\". You can also paste an HLTB URL or game ID.")));
+                                            } else {
+                                                hltb_status.set(Some(format!("Found {} match(es) — click one to apply.", res.len())));
+                                            }
+                                            hltb_results.set(res);
+                                            hltb_loading.set(false);
+                                        });
+                                    }
+                                },
                             }
                             button {
                                 class: "btn-secondary btn-sm",
@@ -382,14 +404,24 @@ pub fn DetailModal() -> Element {
                                     }
                                     state.sfx("select");
                                     hltb_loading.set(true);
+                                    hltb_status.set(None);
                                     spawn(async move {
                                         let res = search_hltb_candidates(&q).await;
+                                        if res.is_empty() {
+                                            hltb_status.set(Some(format!("No HowLongToBeat matches found for \"{q}\". You can also paste an HLTB URL or game ID.")));
+                                        } else {
+                                            hltb_status.set(Some(format!("Found {} match(es) — click one to apply.", res.len())));
+                                        }
                                         hltb_results.set(res);
                                         hltb_loading.set(false);
                                     });
                                 },
                                 if *hltb_loading.read() { "Searching..." } else { "Search HLTB" }
                             }
+                        }
+
+                        if let Some(ref msg) = *hltb_status.read() {
+                            div { style: "font-size:12px;color:var(--mute);margin-top:2px;", "{msg}" }
                         }
 
                         for cand in hltb_results.read().clone() {

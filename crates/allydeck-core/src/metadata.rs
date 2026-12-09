@@ -1688,6 +1688,40 @@ fn clean_hltb_string(s: &str) -> String {
         .join(" ")
 }
 
+fn extract_hltb_id(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    static URL_RE: Lazy<Regex> =
+        Lazy::new(|| Regex::new(r"(?i)howlongtobeat\.com/game/(\d+)").unwrap());
+    if let Some(c) = URL_RE.captures(trimmed) {
+        return Some(c[1].to_string());
+    }
+    static ID_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^(?i)(?:id:|#)?(\d{2,8})$").unwrap());
+    ID_RE.captures(trimmed).map(|c| c[1].to_string())
+}
+
+async fn fetch_hltb_by_id(id: &str) -> Option<HltbResult> {
+    let url = format!("https://howlongtobeat.com/game/{id}");
+    let resp = HTTP_CLIENT
+        .get(&url)
+        .header("Referer", "https://howlongtobeat.com/")
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let html = resp.text().await.ok()?;
+    static NEXT_RE: Lazy<Regex> = Lazy::new(|| {
+        Regex::new(r#"(?s)<script\s+id="__NEXT_DATA__"[^>]*>(.*?)</script>"#).unwrap()
+    });
+    let json_str = NEXT_RE.captures(&html)?.get(1)?.as_str();
+    let data: serde_json::Value = serde_json::from_str(json_str).ok()?;
+    let game = data
+        .pointer("/props/pageProps/game/data/game/0")
+        .or_else(|| data.pointer("/props/pageProps/game/data/game"))?;
+    Some(map_hltb_item(game))
+}
+
 async fn get_hltb_search_endpoint() -> String {
     {
         let c = HLTB_CACHE.lock();
@@ -1705,7 +1739,7 @@ async fn get_hltb_search_endpoint() -> String {
                 r#"(?i)fetch\s*\(\s*["']/api/([a-zA-Z0-9_/]+)[^"']*["']\s*,\s*\{[^}]*method:\s*["']POST["']"#,
             )
             .unwrap();
-            for cap in script_re.captures_iter(&html).take(12) {
+            for cap in script_re.captures_iter(&html).take(20) {
                 let src = &cap[1];
                 if let Ok(s_resp) = HTTP_CLIENT
                     .get(format!("https://howlongtobeat.com{src}"))
@@ -1725,19 +1759,12 @@ async fn get_hltb_search_endpoint() -> String {
         }
     }
 
-    "/api/search/site".to_string()
+    "/api/finder".to_string()
 }
 
-async fn get_hltb_auth(endpoint: &str) -> Option<(String, Option<String>, Option<String>)> {
-    {
-        let c = HLTB_CACHE.lock();
-        if let Some((ref tok, ref k, ref v, exp)) = c.auth {
-            if Instant::now() < exp {
-                return Some((tok.clone(), k.clone(), v.clone()));
-            }
-        }
-    }
-
+async fn fetch_hltb_auth_for_endpoint(
+    endpoint: &str,
+) -> Option<(String, Option<String>, Option<String>)> {
     let ts = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
@@ -1759,6 +1786,9 @@ async fn get_hltb_auth(endpoint: &str) -> Option<(String, Option<String>, Option
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    if token.is_empty() {
+        return None;
+    }
     let mut hp_key = None;
     let mut hp_val = None;
     if let Some(obj) = data.as_object() {
@@ -1772,23 +1802,48 @@ async fn get_hltb_auth(endpoint: &str) -> Option<(String, Option<String>, Option
             }
         }
     }
-    HLTB_CACHE.lock().auth = Some((
-        token.clone(),
-        hp_key.clone(),
-        hp_val.clone(),
-        Instant::now() + Duration::from_secs(15 * 60),
-    ));
     Some((token, hp_key, hp_val))
+}
+
+async fn get_hltb_endpoint_and_auth() -> Option<(String, String, Option<String>, Option<String>)> {
+    let primary = get_hltb_search_endpoint().await;
+    {
+        let c = HLTB_CACHE.lock();
+        if let Some((ref tok, ref k, ref v, exp)) = c.auth {
+            if Instant::now() < exp && !tok.is_empty() {
+                return Some((primary, tok.clone(), k.clone(), v.clone()));
+            }
+        }
+    }
+
+    // Try discovered endpoint first, then fallback to known HLTB API paths
+    let mut candidates = vec![primary.clone()];
+    for fb in ["/api/finder", "/api/search/site", "/api/locate"] {
+        if !candidates.iter().any(|c| c == fb) {
+            candidates.push(fb.to_string());
+        }
+    }
+
+    for ep in candidates {
+        if let Some((token, hp_key, hp_val)) = fetch_hltb_auth_for_endpoint(&ep).await {
+            let mut c = HLTB_CACHE.lock();
+            c.endpoint = Some((ep.clone(), Instant::now() + Duration::from_secs(12 * 3600)));
+            c.auth = Some((
+                token.clone(),
+                hp_key.clone(),
+                hp_val.clone(),
+                Instant::now() + Duration::from_secs(15 * 60),
+            ));
+            return Some((ep, token, hp_key, hp_val));
+        }
+    }
+    None
 }
 
 async fn execute_hltb_search(terms: &[String], size: u32) -> Vec<serde_json::Value> {
     if terms.is_empty() {
         return vec![];
     }
-    let endpoint = get_hltb_search_endpoint().await;
-    let Some((token, hp_key, hp_val)) = get_hltb_auth(&endpoint).await else {
-        return vec![];
-    };
 
     let payload = serde_json::json!({
         "searchType": "games",
@@ -1812,29 +1867,40 @@ async fn execute_hltb_search(terms: &[String], size: u32) -> Vec<serde_json::Val
         }
     });
 
-    let mut req = HTTP_CLIENT
-        .post(format!("https://howlongtobeat.com{endpoint}"))
-        .header("Referer", "https://howlongtobeat.com/")
-        .header("Origin", "https://howlongtobeat.com")
-        .header("x-auth-token", &token)
-        .json(&payload);
-    if let (Some(k), Some(v)) = (&hp_key, &hp_val) {
-        req = req.header("x-hp-key", k).header("x-hp-val", v);
-    }
+    for attempt in 0..2 {
+        let Some((endpoint, token, hp_key, hp_val)) = get_hltb_endpoint_and_auth().await else {
+            return vec![];
+        };
+        let mut req = HTTP_CLIENT
+            .post(format!("https://howlongtobeat.com{endpoint}"))
+            .header("Referer", "https://howlongtobeat.com/")
+            .header("Origin", "https://howlongtobeat.com")
+            .header("x-auth-token", &token)
+            .json(&payload);
+        if let (Some(k), Some(v)) = (&hp_key, &hp_val) {
+            req = req.header("x-hp-key", k).header("x-hp-val", v);
+        }
 
-    let Ok(resp) = req.send().await else {
-        return vec![];
-    };
-    if !resp.status().is_success() {
-        return vec![];
+        let Ok(resp) = req.send().await else {
+            return vec![];
+        };
+        if (resp.status().as_u16() == 401 || resp.status().as_u16() == 403) && attempt == 0 {
+            HLTB_CACHE.lock().auth = None;
+            continue;
+        }
+        if !resp.status().is_success() {
+            return vec![];
+        }
+        let Ok(json) = resp.json::<serde_json::Value>().await else {
+            return vec![];
+        };
+        return json
+            .get("data")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
     }
-    let Ok(json) = resp.json::<serde_json::Value>().await else {
-        return vec![];
-    };
-    json.get("data")
-        .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default()
+    vec![]
 }
 
 fn map_hltb_item(it: &serde_json::Value) -> HltbResult {
@@ -1863,6 +1929,11 @@ fn map_hltb_item(it: &serde_json::Value) -> HltbResult {
 }
 
 pub async fn search_hltb_candidates(query: &str) -> Vec<HltbResult> {
+    if let Some(id) = extract_hltb_id(query) {
+        if let Some(direct) = fetch_hltb_by_id(&id).await {
+            return vec![direct];
+        }
+    }
     let cleaned = clean_hltb_string(query);
     if cleaned.is_empty() {
         return vec![];
