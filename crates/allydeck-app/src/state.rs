@@ -2,7 +2,8 @@ use crate::sound::play_sound;
 use allydeck_core::hardware::process::{is_native_fullscreen, set_native_borderless_fullscreen};
 use allydeck_core::hardware::HardwareManager;
 use allydeck_core::metadata::{
-    fetch_hltb_metadata, resolve_multi_source_metadata, MetadataSearchOptions,
+    fetch_hltb_metadata, resolve_multi_source_metadata, search_store_artwork,
+    MetadataSearchOptions,
 };
 use allydeck_core::storage::{load_games, load_settings, save_games, save_settings, AppSettings};
 use allydeck_core::{Game, HardwareTelemetry, HltbData, SystemDrive};
@@ -11,7 +12,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.1";
+pub const APP_VERSION: &str = "3.2.2";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -297,15 +298,26 @@ impl DeckState {
         }
     }
 
-    /// Automatically fetches missing metadata, artwork & HLTB in the background for a game
-    /// without requiring any manual click, and persists the result to library.json.
+    /// Automatically fetches missing metadata, artwork (vertical, square, hero, logo) & HLTB
+    /// in the background for a game without requiring any manual click, and persists to library.json.
     pub fn ensure_game_enriched(&mut self, game: Game) {
-        let needs_meta = game.summary.is_none()
-            || game.developer.is_none()
-            || game.cover_url.is_none()
-            || game.hero_url.is_none();
+        let dev_missing = game
+            .developer
+            .as_deref()
+            .map(|d| d.trim().is_empty() || d.eq_ignore_ascii_case("Unknown"))
+            .unwrap_or(true);
+        let pub_missing = game
+            .publisher
+            .as_deref()
+            .map(|p| p.trim().is_empty() || p.eq_ignore_ascii_case("Unknown"))
+            .unwrap_or(true);
+        let needs_meta = game.summary.is_none() || dev_missing || pub_missing;
+        let needs_art = game.cover_url.is_none()
+            || game.square_cover_url.is_none()
+            || game.hero_url.is_none()
+            || game.logo_url.is_none();
         let needs_hltb = game.hltb.is_none();
-        if !needs_meta && !needs_hltb {
+        if !needs_meta && !needs_art && !needs_hltb {
             return;
         }
         {
@@ -332,10 +344,17 @@ impl DeckState {
         };
 
         spawn(async move {
-            let (meta_res, hltb_res) = tokio::join!(
+            let (meta_res, art_res, hltb_res) = tokio::join!(
                 async {
                     if needs_meta {
                         resolve_multi_source_metadata(&game.title, &opts).await
+                    } else {
+                        None
+                    }
+                },
+                async {
+                    if needs_art {
+                        Some(search_store_artwork(&game.title, &opts).await)
                     } else {
                         None
                     }
@@ -349,7 +368,7 @@ impl DeckState {
                 }
             );
 
-            if meta_res.is_none() && hltb_res.is_none() {
+            if meta_res.is_none() && art_res.is_none() && hltb_res.is_none() {
                 return;
             }
 
@@ -362,13 +381,27 @@ impl DeckState {
                             target.summary = m.summary;
                             changed = true;
                         }
-                        if target.developer.is_none() && m.developer.is_some() {
-                            target.developer = m.developer;
+                        if target
+                            .developer
+                            .as_deref()
+                            .map(|d| d.trim().is_empty() || d.eq_ignore_ascii_case("Unknown"))
+                            .unwrap_or(true)
+                            && m.developer.is_some()
+                        {
+                            target.developer = m.developer.clone();
                             changed = true;
                         }
-                        if target.publisher.is_none() && m.publisher.is_some() {
-                            target.publisher = m.publisher;
-                            changed = true;
+                        if target
+                            .publisher
+                            .as_deref()
+                            .map(|p| p.trim().is_empty() || p.eq_ignore_ascii_case("Unknown"))
+                            .unwrap_or(true)
+                        {
+                            let best_pub = m.publisher.or(m.developer);
+                            if best_pub.is_some() {
+                                target.publisher = best_pub;
+                                changed = true;
+                            }
                         }
                         if target.release_date.is_none() && m.release_date.is_some() {
                             target.release_date = m.release_date;
@@ -394,6 +427,32 @@ impl DeckState {
                         if target.logo_url.is_none() && m.logo_url.is_some() {
                             target.logo_url = m.logo_url;
                             changed = true;
+                        }
+                    }
+                    if let Some(art) = art_res {
+                        if target.cover_url.is_none() {
+                            if let Some(first) = art.covers.first() {
+                                target.cover_url = Some(first.url.clone());
+                                changed = true;
+                            }
+                        }
+                        if target.square_cover_url.is_none() {
+                            if let Some(first) = art.square_covers.first() {
+                                target.square_cover_url = Some(first.url.clone());
+                                changed = true;
+                            }
+                        }
+                        if target.hero_url.is_none() {
+                            if let Some(first) = art.heroes.first() {
+                                target.hero_url = Some(first.url.clone());
+                                changed = true;
+                            }
+                        }
+                        if target.logo_url.is_none() {
+                            if let Some(first) = art.logos.first() {
+                                target.logo_url = Some(first.url.clone());
+                                changed = true;
+                            }
                         }
                     }
                     if let Some(h) = hltb_res {

@@ -18,7 +18,7 @@ use components::hero_stage::{launch_game_action, HeroStage};
 use components::icons::{ControllerGlyph, IconPlay, IconStop};
 use components::qam_drawer::QamDrawer;
 use components::settings_drawer::SettingsDrawer;
-use components::top_nav::TopNav;
+use components::top_nav::{TopNav, LIBRARY_TABS};
 use components::virtual_keyboard::{VirtualKeyboard, KBD_ROWS};
 use dioxus::desktop::tao::window::Fullscreen;
 use dioxus::desktop::wry::http::Response as WryResponse;
@@ -1039,7 +1039,9 @@ fn App() -> Element {
     let launching = state.launching.read().clone();
     let active_session = state.session.read().clone();
     let show_np_overlay = *state.show_now_playing_overlay.read();
+    let show_header = state.settings.read().layout.show_header;
     let show_footer = state.settings.read().layout.show_footer;
+    let active_filter = state.filter.read().clone();
     let _tick = *session_tick.read();
 
     let layer_a = bg_a.read().clone();
@@ -1187,6 +1189,32 @@ fn App() -> Element {
                 }
             }
 
+            // Centered Category HUD Dock when TopNav header is hidden
+            if !show_header {
+                div { class: "hud-category-dock",
+                    ControllerGlyph { button: "LB" }
+                    for (id, label) in LIBRARY_TABS {
+                        {
+                            let tid = (*id).to_string();
+                            let active = active_filter == *id;
+                            rsx! {
+                                button {
+                                    key: "{id}",
+                                    class: if active { "tab-btn active" } else { "tab-btn" },
+                                    onclick: move |_| {
+                                        state.sfx("nav");
+                                        state.filter.set(tid.clone());
+                                        state.focused_index.set(0);
+                                    },
+                                    "{label}"
+                                }
+                            }
+                        }
+                    }
+                    ControllerGlyph { button: "RB" }
+                }
+            }
+
             // Persistent Docked Controller Legend (colored physical glyphs)
             if show_footer {
                 footer { class: "footer-rail",
@@ -1284,18 +1312,28 @@ fn App() -> Element {
                 }
             }
 
-            // Fullscreen Launch Handoff Overlay
+            // Fullscreen Launch Handoff Overlay (ambient zoom backdrop + rising cover + sliding bar)
             if let Some(ref launch) = launching {
-                div { class: "launch-overlay",
-                    if let Some(ref cov) = launch.game.cover_url {
-                        img { class: "launch-cover", src: "{cov}", alt: "{launch.game.title}" }
-                    }
-                    h2 { style: "font-size:28px;font-weight:700;letter-spacing:-0.02em;color:var(--ink);",
-                        "{launch.game.title}"
-                    }
-                    div { style: "font-size:13px;color:var(--mute);", "{launch.status}" }
-                    div { style: "width:240px;height:4px;border-radius:99px;background:rgba(255,255,255,0.12);overflow:hidden;",
-                        div { style: "width:45%;height:100%;background:var(--crimson);border-radius:99px;animation:beaconPulse 1.1s ease-in-out infinite;" }
+                {
+                    let l_bg = launch.game.hero_url.clone().or_else(|| launch.game.cover_url.clone());
+                    rsx! {
+                        div { class: "launch-overlay",
+                            if let Some(ref bg) = l_bg {
+                                img { class: "launch-bg", src: "{bg}", alt: "" }
+                            }
+                            div { class: "launch-card-stack",
+                                if let Some(ref cov) = launch.game.cover_url {
+                                    img { class: "launch-cover", src: "{cov}", alt: "{launch.game.title}" }
+                                }
+                                h2 { style: "font-size:28px;font-weight:700;letter-spacing:-0.02em;color:var(--ink);text-shadow:0 4px 20px rgba(0,0,0,0.85);",
+                                    "{launch.game.title}"
+                                }
+                                div { style: "font-size:13px;color:var(--body);", "{launch.status}" }
+                                div { class: "launch-bar-track",
+                                    div { class: "launch-bar-fill" }
+                                }
+                            }
+                        }
                     }
                 }
             }

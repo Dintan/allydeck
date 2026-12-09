@@ -575,11 +575,221 @@ pub async fn fetch_rawg_metadata(title: &str, rawg_key: &str) -> Option<UnifiedG
     })
 }
 
+pub async fn fetch_igdb_metadata(
+    title: &str,
+    client_id: &str,
+    client_secret: &str,
+) -> Option<UnifiedGameMetadata> {
+    if client_id.trim().is_empty() || client_secret.trim().is_empty() {
+        return None;
+    }
+    let clean = title.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    // 1. Acquire Twitch OAuth2 app access token
+    let token_url = format!(
+        "https://id.twitch.tv/oauth2/token?client_id={}&client_secret={}&grant_type=client_credentials",
+        urlencoding::encode(client_id.trim()),
+        urlencoding::encode(client_secret.trim())
+    );
+    let token_json: serde_json::Value = HTTP_CLIENT
+        .post(&token_url)
+        .timeout(Duration::from_secs(7))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let access_token = token_json.get("access_token")?.as_str()?;
+
+    // 2. Query IGDB v4 /games
+    let escaped = clean.replace('"', "");
+    let body = format!(
+        "search \"{escaped}\"; fields name,summary,first_release_date,total_rating,genres.name,cover.image_id,artworks.image_id,involved_companies.developer,involved_companies.publisher,involved_companies.company.name; limit 5;"
+    );
+    let resp = HTTP_CLIENT
+        .post("https://api.igdb.com/v4/games")
+        .header("Client-ID", client_id.trim())
+        .header("Authorization", format!("Bearer {access_token}"))
+        .header("Accept", "application/json")
+        .body(body)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let games: Vec<serde_json::Value> = resp.json().await.ok()?;
+    let best = games.into_iter().max_by_key(|g| {
+        let name = g.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        score_title_match(title, name)
+    })?;
+    let matched_name = best.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    if score_title_match(title, matched_name) < 40 {
+        return None;
+    }
+
+    let mut developer = None;
+    let mut publisher = None;
+    if let Some(companies) = best.get("involved_companies").and_then(|v| v.as_array()) {
+        for ic in companies {
+            let cname = ic
+                .pointer("/company/name")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string());
+            if ic.get("developer").and_then(|v| v.as_bool()).unwrap_or(false) && developer.is_none() {
+                developer = cname.clone();
+            }
+            if ic.get("publisher").and_then(|v| v.as_bool()).unwrap_or(false) && publisher.is_none() {
+                publisher = cname;
+            }
+        }
+    }
+
+    let cover_url = best
+        .pointer("/cover/image_id")
+        .and_then(|v| v.as_str())
+        .map(|id| format!("https://images.igdb.com/igdb/image/upload/t_cover_big/{id}.jpg"));
+    let hero_url = best
+        .pointer("/artworks/0/image_id")
+        .and_then(|v| v.as_str())
+        .map(|id| format!("https://images.igdb.com/igdb/image/upload/t_1080p/{id}.jpg"));
+    let genres = best
+        .get("genres")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|g| g.get("name").and_then(|n| n.as_str()).map(|s| s.to_string()))
+                .collect::<Vec<_>>()
+        })
+        .filter(|v| !v.is_empty());
+    let rating = best
+        .get("total_rating")
+        .and_then(|v| v.as_f64())
+        .map(|r| r.round().clamp(0.0, 100.0) as u32);
+    let release_date = best
+        .get("first_release_date")
+        .and_then(|v| v.as_i64())
+        .map(|ts| {
+            let year = 1970 + (ts / 31_557_600);
+            format!("{year}")
+        });
+
+    Some(UnifiedGameMetadata {
+        title: matched_name.to_string(),
+        summary: best
+            .get("summary")
+            .and_then(|v| v.as_str())
+            .map(strip_html)
+            .filter(|s| !s.is_empty()),
+        developer,
+        publisher,
+        release_date,
+        rating,
+        rating_desc: rating.map(|_| "IGDB".to_string()),
+        genres,
+        cover_url,
+        hero_url,
+        logo_url: None,
+        source_provider: Some("IGDB".to_string()),
+    })
+}
+
+pub async fn fetch_thegamesdb_metadata(
+    title: &str,
+    api_key: &str,
+) -> Option<UnifiedGameMetadata> {
+    if api_key.trim().is_empty() {
+        return None;
+    }
+    let clean = title.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    let url = format!(
+        "https://api.thegamesdb.net/v1.1/Games/ByGameName?apikey={}&name={}&fields=overview,publishers,developers&include=boxart",
+        urlencoding::encode(api_key.trim()),
+        urlencoding::encode(clean)
+    );
+    let data: serde_json::Value = HTTP_CLIENT
+        .get(&url)
+        .timeout(Duration::from_secs(8))
+        .send()
+        .await
+        .ok()?
+        .json()
+        .await
+        .ok()?;
+    let games = data.pointer("/data/games")?.as_array()?;
+    let best = games.iter().max_by_key(|g| {
+        let name = g.get("game_title").and_then(|v| v.as_str()).unwrap_or("");
+        score_title_match(title, name)
+    })?;
+    let matched_name = best.get("game_title").and_then(|v| v.as_str()).unwrap_or("");
+    if score_title_match(title, matched_name) < 40 {
+        return None;
+    }
+
+    let game_id = best.get("id").and_then(|v| v.as_u64()).map(|i| i.to_string());
+    let base_img = data
+        .pointer("/include/boxart/base_url/large")
+        .or_else(|| data.pointer("/include/boxart/base_url/original"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("https://cdn.thegamesdb.net/images/large/");
+    let mut cover_url = None;
+    let mut hero_url = None;
+    if let Some(ref gid) = game_id {
+        if let Some(arts) = data
+            .pointer(&format!("/include/boxart/data/{gid}"))
+            .and_then(|v| v.as_array())
+        {
+            for art in arts {
+                let kind = art.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                let side = art.get("side").and_then(|v| v.as_str()).unwrap_or("");
+                let fname = art.get("filename").and_then(|v| v.as_str()).unwrap_or("");
+                if fname.is_empty() {
+                    continue;
+                }
+                if kind == "boxart" && side == "front" && cover_url.is_none() {
+                    cover_url = Some(format!("{base_img}{fname}"));
+                } else if (kind == "fanart" || kind == "banner") && hero_url.is_none() {
+                    hero_url = Some(format!("{base_img}{fname}"));
+                }
+            }
+        }
+    }
+
+    Some(UnifiedGameMetadata {
+        title: matched_name.to_string(),
+        summary: best
+            .get("overview")
+            .and_then(|v| v.as_str())
+            .map(strip_html)
+            .filter(|s| !s.is_empty()),
+        developer: None,
+        publisher: None,
+        release_date: best
+            .get("release_date")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string()),
+        rating: None,
+        rating_desc: None,
+        genres: None,
+        cover_url,
+        hero_url,
+        logo_url: None,
+        source_provider: Some("TheGamesDB".to_string()),
+    })
+}
+
 pub async fn resolve_multi_source_metadata(
     title: &str,
     opts: &MetadataSearchOptions,
 ) -> Option<UnifiedGameMetadata> {
-    let (steam, gog, epic, rawg) = tokio::join!(
+    let (steam, gog, epic, rawg, igdb, tgdb) = tokio::join!(
         fetch_steam_metadata(title),
         fetch_gog_metadata(title),
         fetch_epic_metadata(title),
@@ -589,10 +799,23 @@ pub async fn resolve_multi_source_metadata(
             } else {
                 None
             }
+        },
+        async {
+            match (&opts.igdb_client_id, &opts.igdb_client_secret) {
+                (Some(id), Some(sec)) => fetch_igdb_metadata(title, id, sec).await,
+                _ => None,
+            }
+        },
+        async {
+            if let Some(ref k) = opts.the_games_db_key {
+                fetch_thegamesdb_metadata(title, k).await
+            } else {
+                None
+            }
         }
     );
 
-    let sources = [steam, gog, epic, rawg];
+    let sources = [steam, gog, epic, igdb, rawg, tgdb];
     let mut merged: Option<UnifiedGameMetadata> = None;
     for src in sources.into_iter().flatten() {
         match &mut merged {
