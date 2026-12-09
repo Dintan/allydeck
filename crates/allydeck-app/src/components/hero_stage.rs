@@ -1,5 +1,5 @@
 use crate::components::icons::{
-    ControllerGlyph, IconDrive, IconHeart, IconPlay, IconStar, IconStop,
+    ControllerGlyph, IconClock, IconDrive, IconHeart, IconPlay, IconStar, IconStop,
 };
 use crate::state::{ActiveOverlay, DeckState, LaunchingState};
 use allydeck_core::hardware::process::{focus_game_window, kill_game};
@@ -13,11 +13,13 @@ fn format_playtime(minutes: u32) -> String {
     if minutes == 0 {
         return "Unplayed".to_string();
     }
-    if minutes < 60 {
-        return format!("{minutes}m played");
+    let hrs = minutes / 60;
+    let mins = minutes % 60;
+    if hrs > 0 {
+        format!("{hrs}h {mins}m")
+    } else {
+        format!("{mins}m")
     }
-    let hrs = minutes as f32 / 60.0;
-    format!("{hrs:.1}h played")
 }
 
 pub fn source_label(src: &str) -> &'static str {
@@ -25,7 +27,7 @@ pub fn source_label(src: &str) -> &'static str {
         "steam" => "Steam",
         "epic" => "Epic Games",
         "xbox" => "Game Pass",
-        "gog" => "GOG",
+        "gog" => "GOG Galaxy",
         "emulator" => "Emulation",
         _ => "Local",
     }
@@ -84,6 +86,20 @@ pub fn HeroStage(game: Option<Game>) -> Element {
     let drive = extract_drive_letter(&game);
     let playtime = format_playtime(game.play_time_minutes);
     let src = source_label(&game.source);
+    let bg_img = game.hero_url.clone().or_else(|| game.cover_url.clone());
+    let is_compact = hero_mode == "compact";
+
+    let summary_text = game
+        .summary
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| {
+            game.developer
+                .clone()
+                .filter(|d| !d.is_empty() && d != "Unknown")
+                .map(|d| format!("Developed by {d}."))
+        })
+        .unwrap_or_else(|| "Installed and ready to launch.".to_string());
 
     let g_play = game.clone();
     let g_det = game.clone();
@@ -92,127 +108,190 @@ pub fn HeroStage(game: Option<Game>) -> Element {
     rsx! {
         section {
             key: "{game.id}",
-            class: if hero_mode == "compact" { "hero-stage compact" } else { "hero-stage" },
+            class: if is_compact { "hero-banner compact" } else { "hero-banner" },
 
-            if let Some(ref logo) = game.logo_url {
-                img { class: "hero-logo", src: "{logo}", alt: "{game.title}" }
-            } else {
-                h1 { class: "hero-title", "{game.title}" }
+            if let Some(ref bg) = bg_img {
+                img { class: "hero-banner-bg", src: "{bg}", alt: "" }
             }
+            div { class: "hero-banner-scrim" }
 
-            div { class: "hero-meta tabular",
-                if is_playing {
-                    span { class: "meta-chip playing",
-                        span { class: "live-dot" }
-                        "Playing now"
-                    }
-                }
-                span { class: "meta-chip", "{src}" }
-                if let Some(letter) = drive {
-                    span { class: "meta-chip",
-                        IconDrive { size: 12 }
-                        if letter.eq_ignore_ascii_case("C") { "NVMe C:" } else { "MicroSD {letter}:" }
-                    }
-                }
-                span { class: "meta-chip", "{playtime}" }
-                if let Some(ref hltb) = game.hltb {
-                    if hltb.main > 0 {
-                        span { class: "meta-chip", "Main {hltb.main}h" }
-                    }
-                }
-                if let Some(rating) = game.rating {
-                    span { class: "meta-chip",
-                        span { style: "color:var(--amber);display:inline-flex;", IconStar { size: 12 } }
-                        "{rating}%"
-                    }
-                }
-                if let Some(ref genres) = game.genres {
-                    for g in genres.iter().take(3) {
-                        span { class: "meta-chip", "{g}" }
-                    }
-                }
-            }
-
-            if hero_mode != "compact" {
-                if let Some(ref summary) = game.summary {
-                    if !summary.is_empty() {
-                        p { class: "hero-summary", "{summary}" }
-                    }
-                }
-            }
-
-            div { class: "hero-actions",
-                if is_playing {
-                    button {
-                        class: "btn-primary emerald",
-                        onclick: move |_| {
-                            state.sfx("select");
-                            let active_sess = state.session.read().clone();
-                            if let Some(sess) = active_sess {
-                                let pid = sess.pid.unwrap_or(0);
-                                let dir = sess.install_dir.unwrap_or_default();
-                                let desktop = dioxus::desktop::window();
-                                desktop.set_minimized(true);
-                                spawn(async move {
-                                    let _ = tokio::task::spawn_blocking(move || focus_game_window(pid, &dir)).await;
-                                });
+            div { class: "hero-banner-inner",
+                if is_compact {
+                    // Compact Single-Row HUD Strip (exact v2.1.0 compact HeroBanner)
+                    div { style: "display:flex;align-items:center;gap:12px;min-width:0;flex:1;",
+                        if let Some(ref logo) = game.logo_url {
+                            img {
+                                src: "{logo}",
+                                style: "max-height:30px;max-width:180px;object-fit:contain;flex-shrink:0;",
+                                alt: "{game.title}"
                             }
-                        },
-                        ControllerGlyph { button: "A" }
-                        IconPlay { size: 14 }
-                        span { "Resume game" }
-                    }
-                    button {
-                        class: "btn-danger",
-                        onclick: move |_| {
-                            state.sfx("back");
-                            let active_sess = state.session.read().clone();
-                            if let Some(sess) = active_sess {
-                                let pid = sess.pid.unwrap_or(0);
-                                let dir = sess.install_dir.unwrap_or_default();
-                                state.end_active_session();
-                                state.notify("Game session ended");
-                                spawn(async move {
-                                    let _ = tokio::task::spawn_blocking(move || kill_game(pid, &dir)).await;
-                                });
+                        } else {
+                            h1 { class: "hero-title", "{game.title}" }
+                        }
+                        div { class: "hero-meta tabular", style: "flex-shrink:0;",
+                            span { class: "meta-chip", "{src}" }
+                            if let Some(letter) = drive {
+                                span { class: "meta-chip",
+                                    IconDrive { size: 11 }
+                                    if letter.eq_ignore_ascii_case("C") { "NVMe C:" } else { "MicroSD {letter}:" }
+                                }
                             }
-                        },
-                        IconStop { size: 13 }
-                        span { "Stop" }
+                            if let Some(ref hltb) = game.hltb {
+                                if hltb.main > 0 {
+                                    span { class: "meta-chip", "{hltb.main}h" }
+                                }
+                            }
+                        }
+                    }
+                    div { style: "display:flex;align-items:center;gap:8px;flex-shrink:0;",
+                        button {
+                            class: if is_playing { "btn-primary emerald btn-sm" } else { "btn-primary btn-sm" },
+                            onclick: move |_| launch_game_action(state, g_play.clone()),
+                            ControllerGlyph { button: "A" }
+                            IconPlay { size: 12 }
+                            span { if is_playing { "Resume" } else { "Play" } }
+                        }
+                        button {
+                            class: "btn-secondary btn-sm",
+                            onclick: move |_| {
+                                state.sfx("drawer");
+                                state.detail_game_id.set(Some(g_det.id.clone()));
+                                state.detail_tab.set("overview".to_string());
+                                state.detail_art_idx.set(0);
+                                state.overlay.set(ActiveOverlay::Details);
+                            },
+                            ControllerGlyph { button: "X" }
+                            span { "Details" }
+                        }
+                        button {
+                            class: "icon-btn",
+                            style: if game.is_favorite { "border-color:rgba(244,63,94,0.45);background:rgba(244,63,94,0.18);color:#f43f5e;" } else { "" },
+                            onclick: move |_| state.toggle_favorite(&g_fav_id),
+                            IconHeart { size: 14, filled: game.is_favorite }
+                        }
                     }
                 } else {
-                    button {
-                        class: "btn-primary",
-                        onclick: move |_| launch_game_action(state, g_play.clone()),
-                        ControllerGlyph { button: "A" }
-                        IconPlay { size: 14 }
-                        span { "Play" }
+                    // Full Showcase Hero Banner (exact v2.1.0 HeroBanner.tsx)
+                    div { class: "hero-meta tabular",
+                        if is_playing {
+                            span { class: "meta-chip playing",
+                                span { class: "live-dot" }
+                                "Playing now"
+                            }
+                        }
+                        span { class: "meta-chip", "{src}" }
+                        if let Some(letter) = drive {
+                            span { class: "meta-chip",
+                                IconDrive { size: 11 }
+                                if letter.eq_ignore_ascii_case("C") { "NVMe C:" } else { "MicroSD {letter}:" }
+                            }
+                        }
+                        if let Some(ref hltb) = game.hltb {
+                            if hltb.main > 0 {
+                                span { class: "meta-chip", "Main {hltb.main}h" }
+                            }
+                        }
                     }
-                }
 
-                button {
-                    class: "btn-secondary",
-                    onclick: move |_| {
-                        state.sfx("drawer");
-                        state.detail_game_id.set(Some(g_det.id.clone()));
-                        state.detail_tab.set("overview".to_string());
-                        state.detail_art_idx.set(0);
-                        state.overlay.set(ActiveOverlay::Details);
-                    },
-                    ControllerGlyph { button: "X" }
-                    span { "Details" }
-                }
-
-                button {
-                    class: "btn-secondary",
-                    title: if game.is_favorite { "Remove from favorites" } else { "Add to favorites" },
-                    onclick: move |_| state.toggle_favorite(&g_fav_id),
-                    ControllerGlyph { button: "Y" }
-                    span {
-                        style: if game.is_favorite { "color:#f43f5e;display:inline-flex;" } else { "display:inline-flex;" },
-                        IconHeart { size: 14, filled: game.is_favorite }
+                    if let Some(ref logo) = game.logo_url {
+                        img { class: "hero-logo", src: "{logo}", alt: "{game.title}" }
+                    } else {
+                        h1 { class: "hero-title", "{game.title}" }
                     }
-                    span { if game.is_favorite { "Favorited" } else { "Favorite" } }
+
+                    p { class: "hero-summary", "{summary_text}" }
+
+                    // Action Bar (Left) & Inline Telemetry / Genres (Right)
+                    div { style: "display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:2px;",
+                        div { class: "hero-actions", style: "margin-top:0;",
+                            if is_playing {
+                                button {
+                                    class: "btn-primary emerald btn-sm",
+                                    onclick: move |_| {
+                                        state.sfx("select");
+                                        let active_sess = state.session.read().clone();
+                                        if let Some(sess) = active_sess {
+                                            let pid = sess.pid.unwrap_or(0);
+                                            let dir = sess.install_dir.unwrap_or_default();
+                                            let desktop = dioxus::desktop::window();
+                                            desktop.set_minimized(true);
+                                            spawn(async move {
+                                                let _ = tokio::task::spawn_blocking(move || focus_game_window(pid, &dir)).await;
+                                            });
+                                        }
+                                    },
+                                    ControllerGlyph { button: "A" }
+                                    IconPlay { size: 13 }
+                                    span { "Resume game" }
+                                }
+                                button {
+                                    class: "btn-danger btn-sm",
+                                    onclick: move |_| {
+                                        state.sfx("back");
+                                        let active_sess = state.session.read().clone();
+                                        if let Some(sess) = active_sess {
+                                            let pid = sess.pid.unwrap_or(0);
+                                            let dir = sess.install_dir.unwrap_or_default();
+                                            state.end_active_session();
+                                            state.notify("Game session ended");
+                                            spawn(async move {
+                                                let _ = tokio::task::spawn_blocking(move || kill_game(pid, &dir)).await;
+                                            });
+                                        }
+                                    },
+                                    IconStop { size: 12 }
+                                    span { "End session" }
+                                }
+                            } else {
+                                button {
+                                    class: "btn-primary btn-sm",
+                                    onclick: move |_| launch_game_action(state, g_play.clone()),
+                                    ControllerGlyph { button: "A" }
+                                    IconPlay { size: 13 }
+                                    span { "Play" }
+                                }
+                            }
+
+                            button {
+                                class: "btn-secondary btn-sm",
+                                onclick: move |_| {
+                                    state.sfx("drawer");
+                                    state.detail_game_id.set(Some(g_det.id.clone()));
+                                    state.detail_tab.set("overview".to_string());
+                                    state.detail_art_idx.set(0);
+                                    state.overlay.set(ActiveOverlay::Details);
+                                },
+                                ControllerGlyph { button: "X" }
+                                span { "Details" }
+                            }
+
+                            button {
+                                class: "icon-btn",
+                                style: if game.is_favorite { "height:34px;width:34px;border-color:rgba(244,63,94,0.45);background:rgba(244,63,94,0.18);color:#f43f5e;" } else { "height:34px;width:34px;" },
+                                title: if game.is_favorite { "Remove from favorites" } else { "Add to favorites" },
+                                onclick: move |_| state.toggle_favorite(&g_fav_id),
+                                IconHeart { size: 14, filled: game.is_favorite }
+                            }
+                        }
+
+                        div { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap;", class: "tabular",
+                            if let Some(ref genres) = game.genres {
+                                for g in genres.iter().take(3) {
+                                    span { class: "meta-chip", "{g}" }
+                                }
+                            }
+                            span { class: "meta-chip",
+                                IconClock { size: 12 }
+                                "{playtime}"
+                            }
+                            if let Some(rating) = game.rating {
+                                span { class: "meta-chip",
+                                    span { style: "color:var(--amber);display:inline-flex;", IconStar { size: 12 } }
+                                    "{rating}%"
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

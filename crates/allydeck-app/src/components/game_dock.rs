@@ -1,5 +1,7 @@
 use crate::components::hero_stage::{launch_game_action, source_label};
-use crate::components::icons::{IconDrive, IconHeart, IconPlay, IconPlus};
+use crate::components::icons::{
+    ControllerGlyph, IconDrive, IconHeart, IconPlay, IconPlus, IconSliders, IconStar,
+};
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::hardware::dialogs::pick_executable;
 use allydeck_core::scanners::{
@@ -63,6 +65,50 @@ pub fn trigger_library_scan(mut state: DeckState) {
     });
 }
 
+/// Exact v2.1.0 viewport-responsive card sizing hierarchy (GameCard.tsx)
+fn carousel_card_size_style(
+    is_square: bool,
+    hero_mode: &str,
+    show_header: bool,
+    size: &str,
+) -> &'static str {
+    match (is_square, hero_mode, show_header, size) {
+        // Square + Hero OFF (Switch-2 commanding tiles, up to 52vh)
+        (true, "off", _, "S") => "width:min(270px,34vh);height:min(270px,34vh);",
+        (true, "off", _, "L") => "width:min(410px,52vh);height:min(410px,52vh);",
+        (true, "off", _, _) => "width:min(340px,43vh);height:min(340px,43vh);",
+        // Square + Hero COMPACT (no header)
+        (true, "compact", false, "S") => "width:min(235px,31vh);height:min(235px,31vh);",
+        (true, "compact", false, "L") => "width:min(360px,48vh);height:min(360px,48vh);",
+        (true, "compact", false, _) => "width:min(290px,39vh);height:min(290px,39vh);",
+        // Square + Hero COMPACT (with header)
+        (true, "compact", true, "S") => "width:min(220px,29vh);height:min(220px,29vh);",
+        (true, "compact", true, "L") => "width:min(330px,44vh);height:min(330px,44vh);",
+        (true, "compact", true, _) => "width:min(270px,36vh);height:min(270px,36vh);",
+        // Square + Hero ON (Full)
+        (true, _, _, "S") => "width:min(200px,26vh);height:min(200px,26vh);",
+        (true, _, _, "L") => "width:min(285px,37vh);height:min(285px,37vh);",
+        (true, _, _, _) => "width:min(240px,31vh);height:min(240px,31vh);",
+
+        // Vertical + Hero OFF (Switch-2 tall posters, up to 52vh)
+        (false, "off", _, "S") => "width:min(180px,22.6vh);height:min(270px,34vh);",
+        (false, "off", _, "L") => "width:min(270px,34.6vh);height:min(405px,52vh);",
+        (false, "off", _, _) => "width:min(226px,28.6vh);height:min(340px,43vh);",
+        // Vertical + Hero COMPACT (no header)
+        (false, "compact", false, "S") => "width:min(156px,20.6vh);height:min(235px,31vh);",
+        (false, "compact", false, "L") => "width:min(240px,32vh);height:min(360px,48vh);",
+        (false, "compact", false, _) => "width:min(194px,26vh);height:min(290px,39vh);",
+        // Vertical + Hero COMPACT (with header)
+        (false, "compact", true, "S") => "width:min(146px,19.3vh);height:min(220px,29vh);",
+        (false, "compact", true, "L") => "width:min(220px,29.3vh);height:min(330px,44vh);",
+        (false, "compact", true, _) => "width:min(180px,24vh);height:min(270px,36vh);",
+        // Vertical + Hero ON (Full)
+        (false, _, _, "S") => "width:min(134px,17.3vh);height:min(200px,26vh);",
+        (false, _, _, "L") => "width:min(190px,24.6vh);height:min(285px,37vh);",
+        (false, _, _, _) => "width:min(160px,20.6vh);height:min(240px,31vh);",
+    }
+}
+
 #[component]
 pub fn GameDock(games: Vec<Game>) -> Element {
     let mut state = use_context::<DeckState>();
@@ -70,12 +116,15 @@ pub fn GameDock(games: Vec<Game>) -> Element {
     let focused = *state.focused_index.read();
     let playing_id = state.session.read().as_ref().map(|s| s.game_id.clone());
 
-    // Keep the focused card smoothly centered on handheld screens during XInput/keyboard nav
+    // Keep the focused card slot smoothly centered on handheld screens during XInput/keyboard nav
     use_effect(move || {
         let _idx = *state.focused_index.read();
-        let _ = document::eval(
-            "const el = document.querySelector('.game-card.focused'); if (el) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });",
+        let is_carousel = state.settings.read().layout.mode != "grid";
+        let inline_mode = if is_carousel { "center" } else { "nearest" };
+        let js = format!(
+            "const el = document.querySelector('.card-slot.is-active'); if (el) el.scrollIntoView({{ behavior: 'smooth', inline: '{inline_mode}', block: 'nearest' }});"
         );
+        let _ = document::eval(&js);
     });
 
     if games.is_empty() {
@@ -129,11 +178,24 @@ pub fn GameDock(games: Vec<Game>) -> Element {
 
     let is_grid = layout.mode == "grid";
     let hero_off = layout.hero_mode == "off";
-    let shape_cls = if layout.card_shape == "square" { "square" } else { "vertical" };
-    let size_cls = match layout.card_size.as_str() {
-        "S" => "size-S",
-        "L" => "size-L",
-        _ => "size-M",
+    let is_square = layout.card_shape == "square";
+    let shape_cls = if is_square { "square" } else { "vertical" };
+    let card_dim_style = if is_grid {
+        ""
+    } else {
+        carousel_card_size_style(
+            is_square,
+            &layout.hero_mode,
+            layout.show_header,
+            &layout.card_size,
+        )
+    };
+    let track_cls = if is_grid {
+        "grid-track"
+    } else if hero_off {
+        "carousel-track hero-off"
+    } else {
+        "carousel-track"
     };
     let grid_style = if is_grid {
         let cols = state.grid_columns();
@@ -146,7 +208,7 @@ pub fn GameDock(games: Vec<Game>) -> Element {
         div { class: "dock-wrap",
             div {
                 id: "ally-game-track",
-                class: if is_grid { "grid-track" } else { "carousel-track" },
+                class: "{track_cls}",
                 style: "{grid_style}",
                 onwheel: move |ev| {
                     if !is_grid {
@@ -163,16 +225,26 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                     {
                         let is_focused = idx == focused;
                         let is_playing = playing_id.as_deref() == Some(game.id.as_str());
-                        let art = if layout.card_shape == "square" {
-                            game.square_cover_url.clone().or_else(|| game.cover_url.clone()).or_else(|| game.hero_url.clone())
+                        let art = if is_square {
+                            game.square_cover_url
+                                .clone()
+                                .or_else(|| game.cover_url.clone())
+                                .or_else(|| game.hero_url.clone())
                         } else {
                             game.cover_url.clone().or_else(|| game.hero_url.clone())
                         };
-                        let drive = if hero_off && is_focused { extract_drive_letter(&game) } else { None };
+                        let drive = if hero_off && is_focused {
+                            extract_drive_letter(&game)
+                        } else {
+                            None
+                        };
                         let src_lbl = source_label(&game.source);
                         let g_launch = game.clone();
                         let g_quick_play = game.clone();
+                        let g_dock_play = game.clone();
                         let g_det_id = game.id.clone();
+                        let g_dock_det_id = game.id.clone();
+                        let g_dock_fav_id = game.id.clone();
                         let show_grid_footer = is_grid && hero_off;
                         let card_sub = game
                             .developer
@@ -183,39 +255,59 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                         rsx! {
                             div {
                                 key: "{game.id}",
-                                class: "card-slot",
-                                // Switch-2 floating title pill when Hero Banner is hidden
+                                class: if is_focused { "card-slot is-active" } else { "card-slot" },
+
+                                // Switch-2 Floating Title Header ABOVE focused card (Hero OFF + Carousel)
                                 if hero_off && is_focused && !is_grid {
                                     div { class: "switch-float-header",
-                                        span { "{game.title}" }
-                                        span { style: "margin-left:8px;font-size:11px;color:var(--mute);font-weight:500;", "{src_lbl}" }
-                                        if let Some(letter) = drive {
-                                            span { style: "margin-left:6px;font-size:11px;color:var(--mute);display:inline-flex;align-items:center;gap:3px;",
-                                                IconDrive { size: 11 }
-                                                "{letter}:"
+                                        span { style: "font-size:13.5px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;",
+                                            "{game.title}"
+                                        }
+                                        div { class: "tabular", style: "display:flex;align-items:center;gap:8px;font-size:11px;color:var(--mute);",
+                                            span { "{card_sub}" }
+                                            if let Some(letter) = drive {
+                                                span { style: "display:inline-flex;align-items:center;gap:3px;",
+                                                    IconDrive { size: 11 }
+                                                    if letter.eq_ignore_ascii_case("C") { "NVMe C:" } else { "MicroSD {letter}:" }
+                                                }
+                                            }
+                                            if let Some(ref h) = game.hltb {
+                                                if h.main > 0 {
+                                                    span { style: "color:#7dd3fc;", "{h.main}h" }
+                                                }
+                                            }
+                                            if let Some(r) = game.rating {
+                                                span { style: "color:var(--amber);display:inline-flex;align-items:center;gap:2px;",
+                                                    IconStar { size: 10 }
+                                                    "{r}%"
+                                                }
                                             }
                                         }
                                     }
                                 }
+
                                 div {
                                     class: if is_focused {
-                                        "game-card {shape_cls} {size_cls} focused"
+                                        "game-card {shape_cls} focused"
                                     } else {
-                                        "game-card {shape_cls} {size_cls}"
+                                        "game-card {shape_cls}"
                                     },
+                                    style: "{card_dim_style}",
+                                    // Exact v2.1.0 click behavior: click unfocused -> focus; click focused -> Details; double-click -> Launch
                                     onclick: move |_| {
                                         if *state.focused_index.read() == idx {
-                                            launch_game_action(state, g_launch.clone());
+                                            state.sfx("drawer");
+                                            state.detail_game_id.set(Some(g_det_id.clone()));
+                                            state.detail_tab.set("overview".to_string());
+                                            state.detail_art_idx.set(0);
+                                            state.overlay.set(ActiveOverlay::Details);
                                         } else {
                                             state.sfx("nav");
                                             state.focused_index.set(idx);
                                         }
                                     },
                                     ondoubleclick: move |_| {
-                                        state.sfx("drawer");
-                                        state.detail_game_id.set(Some(g_det_id.clone()));
-                                        state.detail_tab.set("overview".to_string());
-                                        state.overlay.set(ActiveOverlay::Details);
+                                        launch_game_action(state, g_launch.clone());
                                     },
                                     if let Some(ref url) = art {
                                         img { class: "card-img", src: "{url}", alt: "{game.title}", loading: "lazy" }
@@ -262,6 +354,48 @@ pub fn GameDock(games: Vec<Game>) -> Element {
                                                 },
                                                 IconPlay { size: 12 }
                                             }
+                                        }
+                                    }
+                                }
+
+                                // Switch-2 Floating Action Dock BELOW focused card (Hero OFF + Carousel)
+                                if hero_off && is_focused && !is_grid {
+                                    div { class: "switch-float-dock",
+                                        button {
+                                            class: if is_playing { "btn-primary emerald btn-sm" } else { "btn-primary btn-sm" },
+                                            style: "height:32px;padding:0 12px;",
+                                            onclick: move |ev| {
+                                                ev.stop_propagation();
+                                                launch_game_action(state, g_dock_play.clone());
+                                            },
+                                            ControllerGlyph { button: "A" }
+                                            IconPlay { size: 12 }
+                                            span { if is_playing { "Resume" } else { "Play" } }
+                                        }
+                                        button {
+                                            class: "btn-secondary btn-sm",
+                                            style: "height:32px;padding:0 11px;",
+                                            onclick: move |ev| {
+                                                ev.stop_propagation();
+                                                state.sfx("drawer");
+                                                state.detail_game_id.set(Some(g_dock_det_id.clone()));
+                                                state.detail_tab.set("overview".to_string());
+                                                state.detail_art_idx.set(0);
+                                                state.overlay.set(ActiveOverlay::Details);
+                                            },
+                                            ControllerGlyph { button: "X" }
+                                            IconSliders { size: 12 }
+                                            span { "Details" }
+                                        }
+                                        button {
+                                            class: "icon-btn",
+                                            style: if game.is_favorite { "height:32px;width:32px;border-color:rgba(244,63,94,0.45);background:rgba(244,63,94,0.18);color:#f43f5e;" } else { "height:32px;width:32px;" },
+                                            title: if game.is_favorite { "Remove from favorites" } else { "Add to favorites" },
+                                            onclick: move |ev| {
+                                                ev.stop_propagation();
+                                                state.toggle_favorite(&g_dock_fav_id);
+                                            },
+                                            IconHeart { size: 13, filled: game.is_favorite }
                                         }
                                     }
                                 }
