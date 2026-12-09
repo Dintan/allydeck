@@ -1,4 +1,4 @@
-use crate::components::icons::IconBackspace;
+use crate::components::icons::{ControllerGlyph, IconBackspace};
 use crate::state::{ActiveOverlay, DeckState};
 use dioxus::prelude::*;
 
@@ -18,7 +18,10 @@ pub fn VirtualKeyboard() -> Element {
     rsx! {
         div {
             class: "overlay-backdrop bottom",
-            onclick: move |_| state.overlay.set(ActiveOverlay::None),
+            onclick: move |_| {
+                state.sfx("back");
+                state.overlay.set(ActiveOverlay::None);
+            },
             div {
                 class: "kbd-sheet",
                 onclick: move |ev| ev.stop_propagation(),
@@ -35,7 +38,10 @@ pub fn VirtualKeyboard() -> Element {
                     }
                     button {
                         class: "btn-primary btn-sm",
-                        onclick: move |_| state.overlay.set(ActiveOverlay::None),
+                        onclick: move |_| {
+                            state.sfx("select");
+                            state.overlay.set(ActiveOverlay::None);
+                        },
                         "Done"
                     }
                 }
@@ -49,13 +55,13 @@ pub fn VirtualKeyboard() -> Element {
                                 rsx! {
                                     button {
                                         key: "{key}",
-                                        class: "kbd-key",
-                                        style: if focused { "background:var(--cobalt);border-color:#93c5fd;" } else { "" },
+                                        class: if focused { "kbd-key ctrl-focus" } else { "kbd-key" },
                                         onclick: move |_| {
                                             let mut s = state.search_query.read().clone();
                                             s.push_str(&k);
                                             state.search_query.set(s);
                                             state.focused_index.set(0);
+                                            state.sfx("select");
                                         },
                                         "{key}"
                                     }
@@ -68,25 +74,29 @@ pub fn VirtualKeyboard() -> Element {
                 div { class: "kbd-row",
                     button {
                         class: "kbd-key",
-                        style: "min-width:120px;",
+                        style: "min-width:128px;display:inline-flex;align-items:center;justify-content:center;gap:6px;",
                         onclick: move |_| {
                             let mut s = state.search_query.read().clone();
                             s.push(' ');
                             state.search_query.set(s);
+                            state.sfx("select");
                         },
-                        "Space (Y)"
+                        ControllerGlyph { button: "Y" }
+                        span { "Space" }
                     }
                     button {
                         class: "kbd-key",
-                        style: "min-width:110px;display:inline-flex;align-items:center;justify-content:center;gap:6px;",
+                        style: "min-width:120px;display:inline-flex;align-items:center;justify-content:center;gap:6px;",
                         onclick: move |_| {
                             let mut s = state.search_query.read().clone();
                             s.pop();
                             state.search_query.set(s);
                             state.focused_index.set(0);
+                            state.sfx("back");
                         },
+                        ControllerGlyph { button: "X" }
                         IconBackspace { size: 14 }
-                        span { "Back (X)" }
+                        span { "Back" }
                     }
                     button {
                         class: "kbd-key",
@@ -94,6 +104,7 @@ pub fn VirtualKeyboard() -> Element {
                         onclick: move |_| {
                             state.search_query.set(String::new());
                             state.focused_index.set(0);
+                            state.sfx("back");
                         },
                         "Clear"
                     }

@@ -189,6 +189,68 @@ pub fn IconUpload(#[props(default = 14)] size: u32) -> Element {
 }
 
 #[component]
+pub fn IconPanelTop(#[props(default = 14)] size: u32) -> Element {
+    rsx! {
+        svg { width: "{size}", height: "{size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.9", stroke_linecap: "round", stroke_linejoin: "round",
+            rect { x: "3", y: "3", width: "18", height: "18", rx: "2" }
+            line { x1: "3", y1: "9", x2: "21", y2: "9" }
+        }
+    }
+}
+
+#[component]
+pub fn IconPanelBottom(#[props(default = 14)] size: u32) -> Element {
+    rsx! {
+        svg { width: "{size}", height: "{size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.9", stroke_linecap: "round", stroke_linejoin: "round",
+            rect { x: "3", y: "3", width: "18", height: "18", rx: "2" }
+            line { x1: "3", y1: "15", x2: "21", y2: "15" }
+        }
+    }
+}
+
+#[component]
+pub fn IconMinus(#[props(default = 13)] size: u32) -> Element {
+    rsx! {
+        svg { width: "{size}", height: "{size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2.1", stroke_linecap: "round", stroke_linejoin: "round",
+            line { x1: "5", y1: "12", x2: "19", y2: "12" }
+        }
+    }
+}
+
+#[component]
+pub fn IconClock(#[props(default = 15)] size: u32) -> Element {
+    rsx! {
+        svg { width: "{size}", height: "{size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.9", stroke_linecap: "round", stroke_linejoin: "round",
+            circle { cx: "12", cy: "12", r: "10" }
+            polyline { points: "12 6 12 12 16 14" }
+        }
+    }
+}
+
+#[component]
+pub fn IconMaximize(#[props(default = 14)] size: u32) -> Element {
+    rsx! {
+        svg { width: "{size}", height: "{size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.9", stroke_linecap: "round", stroke_linejoin: "round",
+            polyline { points: "15 3 21 3 21 9" }
+            polyline { points: "9 21 3 21 3 15" }
+            line { x1: "21", y1: "3", x2: "14", y2: "10" }
+            line { x1: "3", y1: "21", x2: "10", y2: "14" }
+        }
+    }
+}
+
+#[component]
+pub fn ControllerGlyph(button: &'static str) -> Element {
+    match button {
+        "A" => rsx! { span { class: "ctrl-glyph ctrl-face a", "A" } },
+        "B" => rsx! { span { class: "ctrl-glyph ctrl-face b", "B" } },
+        "X" => rsx! { span { class: "ctrl-glyph ctrl-face x", "X" } },
+        "Y" => rsx! { span { class: "ctrl-glyph ctrl-face y", "Y" } },
+        other => rsx! { span { class: "ctrl-glyph ctrl-bumper", "{other}" } },
+    }
+}
+
+#[component]
 pub fn IconBackspace(#[props(default = 15)] size: u32) -> Element {
     rsx! {
         svg { width: "{size}", height: "{size}", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round",

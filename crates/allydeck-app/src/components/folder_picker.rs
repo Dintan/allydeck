@@ -1,4 +1,6 @@
-use crate::components::icons::{IconArrowUp, IconChevronRight, IconDrive, IconFolder, IconX};
+use crate::components::icons::{
+    ControllerGlyph, IconArrowUp, IconChevronRight, IconDrive, IconFolder, IconX,
+};
 use crate::state::{ActiveOverlay, DeckState};
 use allydeck_core::directory::list_subdirectories;
 use dioxus::prelude::*;
@@ -16,11 +18,24 @@ pub fn FolderPickerModal() -> Element {
 
     let mut dir_info = use_signal(|| list_subdirectories(Some(&initial_root)));
     let info = dir_info.read().clone();
+    let focused_row = *state.folder_row.read();
+
+    // Auto-scroll focused directory row into view
+    use_effect(move || {
+        let row = *state.folder_row.read();
+        let js = format!(
+            "document.querySelector('[data-folder-row=\"{row}\"]')?.scrollIntoView({{block:'nearest',behavior:'smooth'}});"
+        );
+        let _ = document::eval(&js);
+    });
 
     rsx! {
         div {
             class: "overlay-backdrop center",
-            onclick: move |_| state.overlay.set(ActiveOverlay::Settings),
+            onclick: move |_| {
+                state.sfx("back");
+                state.overlay.set(ActiveOverlay::Settings);
+            },
             div {
                 class: "modal-sheet",
                 style: "width:680px;max-height:78vh;",
@@ -33,12 +48,15 @@ pub fn FolderPickerModal() -> Element {
                     }
                     button {
                         class: "icon-btn",
-                        onclick: move |_| state.overlay.set(ActiveOverlay::Settings),
+                        onclick: move |_| {
+                            state.sfx("back");
+                            state.overlay.set(ActiveOverlay::Settings);
+                        },
                         IconX { size: 15 }
                     }
                 }
 
-                div { style: "padding:10px 20px;display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid var(--hairline);",
+                div { style: "padding:10px 20px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--hairline);",
                     for d in drives {
                         {
                             let r = d.root.clone();
@@ -46,8 +64,12 @@ pub fn FolderPickerModal() -> Element {
                             rsx! {
                                 button {
                                     key: "{r}",
-                                    class: "pill-btn",
-                                    onclick: move |_| dir_info.set(list_subdirectories(Some(&r_click))),
+                                    class: "rail-btn",
+                                    onclick: move |_| {
+                                        state.sfx("nav");
+                                        state.folder_row.set(0);
+                                        dir_info.set(list_subdirectories(Some(&r_click)));
+                                    },
                                     IconDrive { size: 13 }
                                     span { "Drive {r}" }
                                 }
@@ -56,8 +78,12 @@ pub fn FolderPickerModal() -> Element {
                     }
                     if let Some(parent) = info.parent_path.clone() {
                         button {
-                            class: "pill-btn",
-                            onclick: move |_| dir_info.set(list_subdirectories(Some(&parent))),
+                            class: "rail-btn",
+                            onclick: move |_| {
+                                state.sfx("nav");
+                                state.folder_row.set(0);
+                                dir_info.set(list_subdirectories(Some(&parent)));
+                            },
                             IconArrowUp { size: 13 }
                             span { "Up" }
                         }
@@ -74,6 +100,7 @@ pub fn FolderPickerModal() -> Element {
                                 }
                             }
                             state.persist_settings();
+                            state.sfx("success");
                             state.notify(format!("Added folder {chosen}"));
                             state.overlay.set(ActiveOverlay::Settings);
                         },
@@ -83,34 +110,48 @@ pub fn FolderPickerModal() -> Element {
 
                 div { class: "panel-body",
                     if info.directories.is_empty() {
-                        div { style: "text-align:center;padding:24px;color:var(--muted);font-size:13px;",
+                        div { style: "text-align:center;padding:24px;color:var(--mute);font-size:13px;",
                             "No subfolders here. Select this folder to add this path."
                         }
                     } else {
-                        for dir in info.directories {
+                        for (idx, dir) in info.directories.iter().enumerate() {
                             {
                                 let d = dir.clone();
-                                let name = std::path::Path::new(&dir)
+                                let name = std::path::Path::new(dir)
                                     .file_name()
                                     .and_then(|s| s.to_str())
-                                    .unwrap_or(&dir)
+                                    .unwrap_or(dir)
                                     .to_string();
+                                let focused = focused_row == idx;
                                 rsx! {
                                     div {
                                         key: "{dir}",
-                                        class: "row-between",
-                                        style: "padding:10px 12px;border-radius:8px;background:rgba(0,0,0,0.28);border:1px solid var(--hairline);cursor:pointer;",
-                                        onclick: move |_| dir_info.set(list_subdirectories(Some(&d))),
+                                        class: if focused { "row-item ctrl-focus" } else { "row-item" },
+                                        "data-folder-row": "{idx}",
+                                        onclick: move |_| {
+                                            state.sfx("nav");
+                                            state.folder_row.set(0);
+                                            dir_info.set(list_subdirectories(Some(&d)));
+                                        },
                                         span { style: "font-size:13px;display:inline-flex;align-items:center;gap:8px;",
-                                            span { style: "color:var(--cobalt);display:inline-flex;", IconFolder { size: 15 } }
+                                            span { style: "color:var(--crimson-hover);display:inline-flex;", IconFolder { size: 15 } }
                                             "{name}"
                                         }
-                                        span { style: "color:var(--muted);display:inline-flex;", IconChevronRight { size: 15 } }
+                                        span { style: "color:var(--mute);display:inline-flex;", IconChevronRight { size: 15 } }
                                     }
                                 }
                             }
                         }
                     }
+                }
+
+                div { class: "footer-rail", style: "padding:0 18px;height:36px;",
+                    div { class: "hint-group", style: "gap:12px;",
+                        span { class: "hint-item", ControllerGlyph { button: "A" } "Open" }
+                        span { class: "hint-item", ControllerGlyph { button: "X" } "Select folder" }
+                        span { class: "hint-item", ControllerGlyph { button: "Y" } "Up" }
+                    }
+                    span { class: "hint-item", ControllerGlyph { button: "B" } "Back" }
                 }
             }
         }

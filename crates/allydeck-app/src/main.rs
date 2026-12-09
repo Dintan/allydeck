@@ -1,11 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod components;
+mod sound;
 mod state;
 
 use allydeck_core::gamepad::{spawn_xinput_poller, GamepadEvent};
+use allydeck_core::hardware::power::system_power;
 use allydeck_core::hardware::process::{
-    focus_game_window, is_directory_active, is_pid_alive, sweep_store_popups,
+    focus_game_window, is_directory_active, is_pid_alive, kill_game, sweep_store_popups,
 };
 use allydeck_core::hardware::HardwareManager;
 use allydeck_core::storage::custom_artwork_dir;
@@ -13,7 +15,7 @@ use components::detail_modal::DetailModal;
 use components::folder_picker::FolderPickerModal;
 use components::game_dock::{trigger_library_scan, GameDock};
 use components::hero_stage::{launch_game_action, HeroStage};
-use components::icons::{IconPlay, IconStop};
+use components::icons::{ControllerGlyph, IconPlay, IconStop};
 use components::qam_drawer::QamDrawer;
 use components::settings_drawer::SettingsDrawer;
 use components::top_nav::TopNav;
@@ -186,6 +188,34 @@ fn mime_for_file(name: &str) -> &'static str {
     }
 }
 
+fn format_elapsed(secs: u64) -> String {
+    let h = secs / 3600;
+    let m = (secs % 3600) / 60;
+    let s = secs % 60;
+    if h > 0 {
+        format!("{h:02}:{m:02}:{s:02}")
+    } else {
+        format!("{m:02}:{s:02}")
+    }
+}
+
+fn resume_active_session(mut st: DeckState) {
+    let Some(sess) = st.session.read().clone() else {
+        return;
+    };
+    let pid = sess.pid.unwrap_or(0);
+    let dir = sess.install_dir.clone().unwrap_or_default();
+    st.sfx("launch");
+    if *st.is_fullscreen.read() {
+        st.toggle_fullscreen();
+    }
+    let win = dioxus::desktop::window();
+    win.set_minimized(true);
+    spawn(async move {
+        let _ = tokio::task::spawn_blocking(move || focus_game_window(pid, &dir)).await;
+    });
+}
+
 fn main() {
     #[cfg(windows)]
     if !init_windows_shell() {
@@ -255,9 +285,15 @@ fn App() -> Element {
         .unwrap_or_else(HardwareManager::new);
     let mut state = use_context_provider(|| DeckState::init(hw, find_our_main_hwnd()));
 
+    // Two-layer ambient key-art crossfade state
+    let mut bg_a = use_signal(|| Option::<String>::None);
+    let mut bg_b = use_signal(|| Option::<String>::None);
+    let mut bg_active_a = use_signal(|| true);
+    let mut session_tick = use_signal(|| 0u64);
+
     // Resolve HWND once window is visible + auto-scan on first launch if library is empty
     use_effect(move || {
-        let mut st = state.clone();
+        let mut st = state;
         spawn(async move {
             tokio::time::sleep(std::time::Duration::from_millis(350)).await;
             if st.main_hwnd.read().is_none() {
@@ -269,43 +305,53 @@ fn App() -> Element {
         });
     });
 
-    // Live hardware telemetry poller (every 2.5s) + Active game watchdog
+    // Live hardware telemetry poller (every 2.5s) + Active game watchdog + 1s session timer tick
     use_effect(move || {
-        let mut st = state.clone();
+        let mut st = state;
         spawn(async move {
+            let mut ticks = 0u64;
             loop {
-                tokio::time::sleep(std::time::Duration::from_millis(2500)).await;
-                let hw_clone = st.hw();
-                if let Ok(t) = tokio::task::spawn_blocking(move || hw_clone.get_telemetry()).await {
-                    st.telemetry.set(t);
+                tokio::time::sleep(std::time::Duration::from_millis(1000)).await;
+                ticks = ticks.wrapping_add(1);
+                if st.session.read().is_some() {
+                    session_tick.set(ticks);
                 }
 
-                // Active game watchdog
-                let active_sess = st.session.read().clone();
-                if let Some(sess) = active_sess {
-                    if sess.started_at.elapsed().as_secs() >= 8 {
-                        let pid = sess.pid.unwrap_or(0);
-                        let dir = sess.install_dir.clone().unwrap_or_default();
-                        let still_alive = tokio::task::spawn_blocking(move || {
-                            (pid > 0 && is_pid_alive(pid))
-                                || (!dir.is_empty() && is_directory_active(&dir))
-                        })
-                        .await
-                        .unwrap_or(false);
+                if ticks % 3 == 0 {
+                    let hw_clone = st.hw();
+                    if let Ok(t) = tokio::task::spawn_blocking(move || hw_clone.get_telemetry()).await {
+                        st.telemetry.set(t);
+                    }
 
-                        if !still_alive {
-                            st.end_active_session();
-                            if st.settings.read().fse.restore_on_exit {
-                                sweep_store_popups();
-                                let win = dioxus::desktop::window();
-                                win.set_minimized(false);
-                                win.set_fullscreen(true);
-                                win.set_focus();
-                                let my_pid = std::process::id();
-                                let _ = tokio::task::spawn_blocking(move || {
-                                    focus_game_window(my_pid, "")
-                                })
-                                .await;
+                    // Active game watchdog
+                    let active_sess = st.session.read().clone();
+                    if let Some(sess) = active_sess {
+                        if sess.started_at.elapsed().as_secs() >= 8 {
+                            let pid = sess.pid.unwrap_or(0);
+                            let dir = sess.install_dir.clone().unwrap_or_default();
+                            let still_alive = tokio::task::spawn_blocking(move || {
+                                (pid > 0 && is_pid_alive(pid))
+                                    || (!dir.is_empty() && is_directory_active(&dir))
+                            })
+                            .await
+                            .unwrap_or(false);
+
+                            if !still_alive {
+                                st.end_active_session();
+                                if st.settings.read().fse.restore_on_exit {
+                                    sweep_store_popups();
+                                    let win = dioxus::desktop::window();
+                                    win.set_minimized(false);
+                                    if !*st.is_fullscreen.read() {
+                                        st.toggle_fullscreen();
+                                    }
+                                    win.set_focus();
+                                    let my_pid = std::process::id();
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        focus_game_window(my_pid, "")
+                                    })
+                                    .await;
+                                }
                             }
                         }
                     }
@@ -314,7 +360,7 @@ fn App() -> Element {
         });
     });
 
-    // Native Windows XInput gamepad controller loop
+    // Full 2D Native Windows XInput gamepad controller loop
     use_effect(move || {
         let (tx, mut rx) = mpsc::unbounded_channel::<GamepadEvent>();
         spawn_xinput_poller(move |ev| {
@@ -322,13 +368,52 @@ fn App() -> Element {
         });
         let mut st = state;
         spawn(async move {
-            let tabs = ["all", "favorites", "steam", "epic", "xbox", "gog", "sideload"];
-            let settings_tabs = ["display", "storage", "stores", "system", "metadata"];
+            let library_tabs = [
+                "all",
+                "favorites",
+                "steam",
+                "epic",
+                "xbox",
+                "gog",
+                "emulator",
+                "sideload",
+            ];
+            let settings_tabs = ["display", "storage", "stores", "system", "metadata", "audio"];
             let detail_tabs = ["overview", "artwork", "metadata", "launch"];
+            let tdp_presets: [(&'static str, u32); 4] = [
+                ("silent", 10),
+                ("performance", 15),
+                ("turbo", 25),
+                ("ultra", 35),
+            ];
+
             while let Some(ev) = rx.recv().await {
+                // Fullscreen Now Playing Overlay takes priority when visible
+                if *st.show_now_playing_overlay.read() && st.session.read().is_some() {
+                    match ev {
+                        GamepadEvent::Confirm => resume_active_session(st),
+                        GamepadEvent::Back => {
+                            st.sfx("back");
+                            st.show_now_playing_overlay.set(false);
+                        }
+                        GamepadEvent::Details => {
+                            if let Some(sess) = st.session.read().clone() {
+                                st.sfx("drawer");
+                                st.show_now_playing_overlay.set(false);
+                                st.detail_game_id.set(Some(sess.game_id));
+                                st.detail_tab.set("overview".to_string());
+                                st.overlay.set(ActiveOverlay::Details);
+                            }
+                        }
+                        _ => {}
+                    }
+                    continue;
+                }
+
                 let cur_overlay = *st.overlay.read();
                 match ev {
                     GamepadEvent::Back => {
+                        st.sfx("back");
                         if cur_overlay == ActiveOverlay::FolderPicker {
                             st.overlay.set(ActiveOverlay::Settings);
                         } else if cur_overlay != ActiveOverlay::None {
@@ -337,93 +422,400 @@ fn App() -> Element {
                     }
                     GamepadEvent::Qam => {
                         let next = if cur_overlay == ActiveOverlay::Qam {
+                            st.sfx("back");
                             ActiveOverlay::None
                         } else {
+                            st.sfx("drawer");
                             ActiveOverlay::Qam
                         };
                         st.overlay.set(next);
                     }
                     GamepadEvent::Settings => {
                         let next = if cur_overlay == ActiveOverlay::Settings {
+                            st.sfx("back");
                             ActiveOverlay::None
                         } else {
+                            st.sfx("drawer");
                             ActiveOverlay::Settings
                         };
                         st.overlay.set(next);
                     }
-                    // QAM Drawer XInput controls
+
+                    // ── QAM Drawer Full 2D XInput Controls (Rows 0..=6) ───────
                     _ if cur_overlay == ActiveOverlay::Qam => {
                         let row = *st.qam_row.read();
+                        let supports_tdp = st.telemetry.read().supports_tdp;
+                        let supports_bright = st.telemetry.read().supports_brightness;
                         match ev {
-                            GamepadEvent::Up => st.qam_row.set(row.saturating_sub(1)),
-                            GamepadEvent::Down => st.qam_row.set((row + 1).min(3)),
+                            GamepadEvent::Up => {
+                                let mut next = row.saturating_sub(1);
+                                if next == 3 && !supports_bright {
+                                    next = 2;
+                                }
+                                if !supports_tdp && next < 2 {
+                                    next = 2;
+                                }
+                                st.qam_row.set(next);
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Down => {
+                                let mut next = (row + 1).min(6);
+                                if next == 3 && !supports_bright {
+                                    next = 4;
+                                }
+                                if !supports_tdp && next < 2 {
+                                    next = 2;
+                                }
+                                st.qam_row.set(next);
+                                st.sfx("nav");
+                            }
                             GamepadEvent::Left | GamepadEvent::Right => {
                                 let delta: i32 = if ev == GamepadEvent::Right { 1 } else { -1 };
                                 match row {
-                                    0 => {
+                                    0 if supports_tdp => {
+                                        let cur_p = st.tdp_profile.read().clone();
+                                        let pos = tdp_presets
+                                            .iter()
+                                            .position(|(p, _)| *p == cur_p)
+                                            .unwrap_or(1) as i32;
+                                        let next_i = (pos + delta).clamp(0, 3) as usize;
+                                        let (prof, w) = tdp_presets[next_i];
+                                        st.tdp_profile.set(prof.to_string());
+                                        st.tdp_watts.set(w);
+                                        st.sfx("select");
+                                        let hw = st.hw();
+                                        let _ = tokio::task::spawn_blocking(move || {
+                                            hw.set_tdp(prof, w)
+                                        })
+                                        .await;
+                                    }
+                                    1 if supports_tdp => {
+                                        let min_w = st.telemetry.read().min_tdp as i32;
+                                        let max_w = st.telemetry.read().max_tdp as i32;
                                         let cur = *st.tdp_watts.read() as i32;
-                                        let next = (cur + delta).clamp(7, 35) as u32;
+                                        let next = (cur + delta).clamp(min_w, max_w) as u32;
                                         st.tdp_profile.set("custom".to_string());
                                         st.tdp_watts.set(next);
+                                        st.sfx("nav");
                                         let hw = st.hw();
-                                        let _ = tokio::task::spawn_blocking(move || hw.set_tdp("custom", next)).await;
-                                    }
-                                    1 => {
-                                        let hz = if delta > 0 { 120 } else { 60 };
-                                        let hw = st.hw();
-                                        let _ = tokio::task::spawn_blocking(move || hw.set_refresh_rate(hz)).await;
+                                        let _ = tokio::task::spawn_blocking(move || {
+                                            hw.set_tdp("custom", next)
+                                        })
+                                        .await;
                                     }
                                     2 => {
-                                        let cur = st.telemetry.read().volume as i32;
-                                        let next = (cur + delta * 5).clamp(0, 100) as u32;
-                                        st.hw().set_volume(next as f32);
-                                        st.telemetry.write().volume = next;
+                                        let hz = if delta > 0 { 120 } else { 60 };
+                                        st.sfx("select");
+                                        let hw = st.hw();
+                                        let _ = tokio::task::spawn_blocking(move || {
+                                            hw.set_refresh_rate(hz)
+                                        })
+                                        .await;
+                                        st.telemetry.write().refresh_rate = hz;
                                     }
-                                    3 => {
+                                    3 if supports_bright => {
                                         let cur = st.telemetry.read().brightness as i32;
                                         let next = (cur + delta * 5).clamp(5, 100) as u32;
                                         st.hw().set_brightness(next);
                                         st.telemetry.write().brightness = next;
+                                        st.sfx("nav");
                                     }
+                                    4 => {
+                                        let cur = st.telemetry.read().volume as i32;
+                                        let next = (cur + delta * 5).clamp(0, 100) as u32;
+                                        st.hw().set_volume(next as f32);
+                                        st.telemetry.write().volume = next;
+                                        st.sfx("nav");
+                                    }
+                                    5 => {
+                                        let col = *st.qam_power_col.read() as i32;
+                                        let next = (col + delta).clamp(0, 3) as usize;
+                                        st.qam_power_col.set(next);
+                                        st.sfx("nav");
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            GamepadEvent::Confirm => match row {
+                                5 => {
+                                    let col = *st.qam_power_col.read();
+                                    st.sfx("select");
+                                    match col {
+                                        0 => {
+                                            let _ = tokio::task::spawn_blocking(|| {
+                                                system_power("sleep")
+                                            })
+                                            .await;
+                                        }
+                                        1 => {
+                                            st.hw().set_fse(false);
+                                            if *st.is_fullscreen.read() {
+                                                st.toggle_fullscreen();
+                                            }
+                                            dioxus::desktop::window().set_minimized(true);
+                                            st.overlay.set(ActiveOverlay::None);
+                                        }
+                                        2 => {
+                                            let _ = tokio::task::spawn_blocking(|| {
+                                                system_power("restart")
+                                            })
+                                            .await;
+                                        }
+                                        3 => {
+                                            let _ = tokio::task::spawn_blocking(|| {
+                                                system_power("shutdown")
+                                            })
+                                            .await;
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                6 => st.toggle_fullscreen(),
+                                _ => {}
+                            },
+                            _ => {}
+                        }
+                    }
+
+                    // ── Settings Drawer Full 2D XInput Navigation ─────────────
+                    _ if cur_overlay == ActiveOverlay::Settings => {
+                        let cur_tab = st.settings_tab.read().clone();
+                        let pos = settings_tabs.iter().position(|t| *t == cur_tab).unwrap_or(0);
+                        let max_row: usize = match cur_tab.as_str() {
+                            "display" => 5,
+                            "storage" => 4,
+                            "stores" => 4,
+                            "system" => 5,
+                            "metadata" => 3,
+                            "audio" => 1,
+                            _ => 0,
+                        };
+                        let row = (*st.settings_row.read()).min(max_row);
+                        match ev {
+                            GamepadEvent::PrevTab => {
+                                let next = if pos == 0 {
+                                    settings_tabs.len() - 1
+                                } else {
+                                    pos - 1
+                                };
+                                st.settings_tab.set(settings_tabs[next].to_string());
+                                st.settings_row.set(0);
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::NextTab => {
+                                let next = (pos + 1) % settings_tabs.len();
+                                st.settings_tab.set(settings_tabs[next].to_string());
+                                st.settings_row.set(0);
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Up => {
+                                st.settings_row.set(row.saturating_sub(1));
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Down => {
+                                st.settings_row.set((row + 1).min(max_row));
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Left | GamepadEvent::Right | GamepadEvent::Confirm => {
+                                let dir: i32 = if ev == GamepadEvent::Left { -1 } else { 1 };
+                                match cur_tab.as_str() {
+                                    "display" => {
+                                        match row {
+                                            0 => {
+                                                let cur = st.settings.read().layout.mode.clone();
+                                                st.settings.write().layout.mode =
+                                                    if cur == "carousel" { "grid" } else { "carousel" }
+                                                        .to_string();
+                                            }
+                                            1 => {
+                                                let cur = st.settings.read().layout.card_shape.clone();
+                                                st.settings.write().layout.card_shape =
+                                                    if cur == "vertical" { "square" } else { "vertical" }
+                                                        .to_string();
+                                            }
+                                            2 => {
+                                                let sizes = ["S", "M", "L"];
+                                                let cur = st.settings.read().layout.card_size.clone();
+                                                let i = sizes.iter().position(|s| *s == cur).unwrap_or(1) as i32;
+                                                let ni = (i + dir).rem_euclid(3) as usize;
+                                                st.settings.write().layout.card_size = sizes[ni].to_string();
+                                            }
+                                            3 => {
+                                                let is_auto = st.settings.read().layout.columns_auto;
+                                                if ev == GamepadEvent::Confirm {
+                                                    st.settings.write().layout.columns_auto = !is_auto;
+                                                } else if !is_auto {
+                                                    let c = st.settings.read().layout.manual_columns as i32;
+                                                    st.settings.write().layout.manual_columns =
+                                                        (c + dir).clamp(3, 10) as u32;
+                                                } else {
+                                                    st.settings.write().layout.columns_auto = false;
+                                                }
+                                            }
+                                            4 => {
+                                                let modes = ["on", "compact", "off"];
+                                                let cur = st.settings.read().layout.hero_mode.clone();
+                                                let i = modes.iter().position(|m| *m == cur).unwrap_or(0) as i32;
+                                                let ni = (i + dir).rem_euclid(3) as usize;
+                                                st.settings.write().layout.hero_mode = modes[ni].to_string();
+                                            }
+                                            5 => {
+                                                if ev == GamepadEvent::Left {
+                                                    let cur = st.settings.read().layout.show_header;
+                                                    st.settings.write().layout.show_header = !cur;
+                                                } else {
+                                                    let cur = st.settings.read().layout.show_footer;
+                                                    st.settings.write().layout.show_footer = !cur;
+                                                }
+                                            }
+                                            _ => {}
+                                        }
+                                        st.persist_settings();
+                                        st.sfx("select");
+                                    }
+                                    "storage" if ev == GamepadEvent::Confirm => match row {
+                                        0 => {
+                                            st.sfx("select");
+                                            trigger_library_scan(st);
+                                        }
+                                        2 => {
+                                            st.sfx("drawer");
+                                            st.folder_row.set(0);
+                                            st.overlay.set(ActiveOverlay::FolderPicker);
+                                        }
+                                        _ => {}
+                                    },
+                                    "stores" => {
+                                        match row {
+                                            0 => {
+                                                let c = st.settings.read().scanner.steam_enabled;
+                                                st.settings.write().scanner.steam_enabled = !c;
+                                            }
+                                            1 => {
+                                                let c = st.settings.read().scanner.epic_enabled;
+                                                st.settings.write().scanner.epic_enabled = !c;
+                                            }
+                                            2 => {
+                                                let c = st.settings.read().scanner.gog_enabled;
+                                                st.settings.write().scanner.gog_enabled = !c;
+                                            }
+                                            3 => {
+                                                let c = st.settings.read().scanner.xbox_enabled;
+                                                st.settings.write().scanner.xbox_enabled = !c;
+                                            }
+                                            _ => {}
+                                        }
+                                        st.persist_settings();
+                                        st.sfx("select");
+                                    }
+                                    "system" if ev == GamepadEvent::Confirm => match row {
+                                        1 => {
+                                            let next = !st.telemetry.read().fse_active;
+                                            st.hw().set_fse(next);
+                                            st.telemetry.write().fse_active = next;
+                                            st.notify(if next { "Windows 11 FSE active" } else { "Exited Windows 11 FSE" });
+                                            st.sfx("select");
+                                        }
+                                        2 => {
+                                            let c = st.settings.read().fse.suspend_launcher_on_game;
+                                            st.settings.write().fse.suspend_launcher_on_game = !c;
+                                            st.persist_settings();
+                                            st.sfx("select");
+                                        }
+                                        3 => {
+                                            let c = st.settings.read().fse.restore_on_exit;
+                                            st.settings.write().fse.restore_on_exit = !c;
+                                            st.persist_settings();
+                                            st.sfx("select");
+                                        }
+                                        4 => st.toggle_fullscreen(),
+                                        _ => {}
+                                    },
+                                    "audio" => match row {
+                                        0 => {
+                                            let next = !st.settings.read().sound_enabled;
+                                            st.settings.write().sound_enabled = next;
+                                            st.persist_settings();
+                                            if next {
+                                                st.sfx("success");
+                                            }
+                                        }
+                                        1 if ev == GamepadEvent::Confirm => {
+                                            let n = st.restore_hidden_games();
+                                            st.sfx("success");
+                                            st.notify(format!("Restored {n} hidden games"));
+                                        }
+                                        _ => {}
+                                    },
                                     _ => {}
                                 }
                             }
                             _ => {}
                         }
                     }
-                    // Settings Drawer LB / RB tab cycling
-                    _ if cur_overlay == ActiveOverlay::Settings => {
-                        let cur = st.settings_tab.read().clone();
-                        let pos = settings_tabs.iter().position(|t| *t == cur).unwrap_or(0);
-                        match ev {
-                            GamepadEvent::PrevTab => {
-                                let next = if pos == 0 { settings_tabs.len() - 1 } else { pos - 1 };
-                                st.settings_tab.set(settings_tabs[next].to_string());
-                            }
-                            GamepadEvent::NextTab => {
-                                let next = (pos + 1) % settings_tabs.len();
-                                st.settings_tab.set(settings_tabs[next].to_string());
-                            }
-                            _ => {}
-                        }
-                    }
-                    // Detail Modal LB / RB tab cycling
+
+                    // ── Detail Modal LB/RB Tabs & 2D Artwork Grid ─────────────
                     _ if cur_overlay == ActiveOverlay::Details => {
                         let cur = st.detail_tab.read().clone();
                         let pos = detail_tabs.iter().position(|t| *t == cur).unwrap_or(0);
                         match ev {
                             GamepadEvent::PrevTab => {
-                                let next = if pos == 0 { detail_tabs.len() - 1 } else { pos - 1 };
+                                let next = if pos == 0 {
+                                    detail_tabs.len() - 1
+                                } else {
+                                    pos - 1
+                                };
                                 st.detail_tab.set(detail_tabs[next].to_string());
+                                st.detail_art_idx.set(0);
+                                st.sfx("nav");
                             }
                             GamepadEvent::NextTab => {
                                 let next = (pos + 1) % detail_tabs.len();
                                 st.detail_tab.set(detail_tabs[next].to_string());
+                                st.detail_art_idx.set(0);
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Left if cur == "artwork" => {
+                                let idx = *st.detail_art_idx.read();
+                                st.detail_art_idx.set(idx.saturating_sub(1));
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Right if cur == "artwork" => {
+                                let idx = *st.detail_art_idx.read();
+                                st.detail_art_idx.set((idx + 1).min(23));
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Up if cur == "artwork" => {
+                                let idx = *st.detail_art_idx.read();
+                                st.detail_art_idx.set(idx.saturating_sub(5));
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Down if cur == "artwork" => {
+                                let idx = *st.detail_art_idx.read();
+                                st.detail_art_idx.set((idx + 5).min(23));
+                                st.sfx("nav");
                             }
                             _ => {}
                         }
                     }
-                    // Virtual Keyboard full D-Pad + A/X/Y navigation
+
+                    // ── Folder Picker D-Pad Row Navigation ────────────────────
+                    _ if cur_overlay == ActiveOverlay::FolderPicker => {
+                        let row = *st.folder_row.read();
+                        match ev {
+                            GamepadEvent::Up => {
+                                st.folder_row.set(row.saturating_sub(1));
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Down => {
+                                st.folder_row.set(row + 1);
+                                st.sfx("nav");
+                            }
+                            _ => {}
+                        }
+                    }
+
+                    // ── Virtual Keyboard D-Pad + A/X/Y Navigation ─────────────
                     _ if cur_overlay == ActiveOverlay::Keyboard => {
                         let (r, c) = *st.kbd_pos.read();
                         match ev {
@@ -431,17 +823,21 @@ fn App() -> Element {
                                 let nr = r.saturating_sub(1);
                                 let nc = c.min(KBD_ROWS[nr].len() - 1);
                                 st.kbd_pos.set((nr, nc));
+                                st.sfx("nav");
                             }
                             GamepadEvent::Down => {
                                 let nr = (r + 1).min(KBD_ROWS.len() - 1);
                                 let nc = c.min(KBD_ROWS[nr].len() - 1);
                                 st.kbd_pos.set((nr, nc));
+                                st.sfx("nav");
                             }
                             GamepadEvent::Left => {
                                 st.kbd_pos.set((r, c.saturating_sub(1)));
+                                st.sfx("nav");
                             }
                             GamepadEvent::Right => {
                                 st.kbd_pos.set((r, (c + 1).min(KBD_ROWS[r].len() - 1)));
+                                st.sfx("nav");
                             }
                             GamepadEvent::Confirm => {
                                 if let Some(ch) = KBD_ROWS.get(r).and_then(|row| row.get(c)) {
@@ -449,6 +845,7 @@ fn App() -> Element {
                                     q.push_str(&ch.to_lowercase());
                                     st.search_query.set(q);
                                     st.focused_index.set(0);
+                                    st.sfx("select");
                                 }
                             }
                             GamepadEvent::Details => {
@@ -456,34 +853,53 @@ fn App() -> Element {
                                 q.pop();
                                 st.search_query.set(q);
                                 st.focused_index.set(0);
+                                st.sfx("back");
                             }
                             GamepadEvent::Favorite => {
                                 let mut q = st.search_query.read().clone();
                                 q.push(' ');
                                 st.search_query.set(q);
+                                st.sfx("select");
                             }
                             _ => {}
                         }
                     }
+
+                    // ── Main Library Grid & Carousel 2D Navigation ────────────
                     _ if cur_overlay == ActiveOverlay::None => {
                         let visible = st.filtered_games();
                         let len = visible.len();
                         let idx = *st.focused_index.read();
+                        let cols = st.grid_columns();
+                        let is_grid = st.settings.read().layout.mode == "grid";
                         match ev {
                             GamepadEvent::Left if len > 0 => {
                                 st.focused_index.set(idx.saturating_sub(1));
+                                st.sfx("nav");
                             }
                             GamepadEvent::Right if len > 0 => {
                                 st.focused_index.set((idx + 1).min(len - 1));
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Up if len > 0 && is_grid => {
+                                st.focused_index.set(idx.saturating_sub(cols));
+                                st.sfx("nav");
+                            }
+                            GamepadEvent::Down if len > 0 && is_grid => {
+                                st.focused_index.set((idx + cols).min(len - 1));
+                                st.sfx("nav");
                             }
                             GamepadEvent::Confirm => {
                                 if let Some(g) = visible.get(idx).cloned() {
-                                    launch_game_action(st.clone(), g);
+                                    launch_game_action(st, g);
                                 }
                             }
                             GamepadEvent::Details => {
                                 if let Some(g) = visible.get(idx) {
+                                    st.sfx("drawer");
                                     st.detail_game_id.set(Some(g.id.clone()));
+                                    st.detail_tab.set("overview".to_string());
+                                    st.detail_art_idx.set(0);
                                     st.overlay.set(ActiveOverlay::Details);
                                 }
                             }
@@ -494,17 +910,23 @@ fn App() -> Element {
                             }
                             GamepadEvent::PrevTab => {
                                 let cur = st.filter.read().clone();
-                                let pos = tabs.iter().position(|t| *t == cur).unwrap_or(0);
-                                let next = if pos == 0 { tabs.len() - 1 } else { pos - 1 };
-                                st.filter.set(tabs[next].to_string());
+                                let pos = library_tabs.iter().position(|t| *t == cur).unwrap_or(0);
+                                let next = if pos == 0 {
+                                    library_tabs.len() - 1
+                                } else {
+                                    pos - 1
+                                };
+                                st.filter.set(library_tabs[next].to_string());
                                 st.focused_index.set(0);
+                                st.sfx("nav");
                             }
                             GamepadEvent::NextTab => {
                                 let cur = st.filter.read().clone();
-                                let pos = tabs.iter().position(|t| *t == cur).unwrap_or(0);
-                                let next = (pos + 1) % tabs.len();
-                                st.filter.set(tabs[next].to_string());
+                                let pos = library_tabs.iter().position(|t| *t == cur).unwrap_or(0);
+                                let next = (pos + 1) % library_tabs.len();
+                                st.filter.set(library_tabs[next].to_string());
                                 st.focused_index.set(0);
+                                st.sfx("nav");
                             }
                             _ => {}
                         }
@@ -523,8 +945,50 @@ fn App() -> Element {
         .as_ref()
         .and_then(|g| g.hero_url.clone().or_else(|| g.cover_url.clone()));
 
+    // Automatic background Metadata + Artwork + HLTB enrichment on focus (zero manual clicks)
+    {
+        let fg = focused_game.clone();
+        let fg_id = fg.as_ref().map(|g| g.id.clone());
+        use_effect(use_reactive((&fg_id,), move |_| {
+            if let Some(g) = fg.clone() {
+                state.ensure_game_enriched(g);
+            }
+        }));
+    }
+
+    // Two-Layer Ambient Backdrop Crossfade updater
+    {
+        let next_bg = backdrop_url.clone();
+        use_effect(use_reactive((&next_bg,), move |(url,)| {
+            let active_is_a = *bg_active_a.read();
+            let current_url = if active_is_a {
+                bg_a.read().clone()
+            } else {
+                bg_b.read().clone()
+            };
+            if url != current_url {
+                if active_is_a {
+                    bg_b.set(url);
+                    bg_active_a.set(false);
+                } else {
+                    bg_a.set(url);
+                    bg_active_a.set(true);
+                }
+            }
+        }));
+    }
+
     let active_overlay = *state.overlay.read();
     let toast = state.toast.read().clone();
+    let launching = state.launching.read().clone();
+    let active_session = state.session.read().clone();
+    let show_np_overlay = *state.show_now_playing_overlay.read();
+    let show_footer = state.settings.read().layout.show_footer;
+    let _tick = *session_tick.read();
+
+    let layer_a = bg_a.read().clone();
+    let layer_b = bg_b.read().clone();
+    let is_a_active = *bg_active_a.read();
 
     rsx! {
         div {
@@ -533,41 +997,85 @@ fn App() -> Element {
             onkeydown: move |ev| {
                 match ev.key() {
                     Key::F11 => {
-                        let win = dioxus::desktop::window();
-                        let next = win.fullscreen().is_none();
-                        win.set_fullscreen(next);
+                        state.toggle_fullscreen();
                     }
                     Key::Escape => {
-                        if *state.overlay.read() != ActiveOverlay::None {
+                        if *state.show_now_playing_overlay.read() {
+                            state.sfx("back");
+                            state.show_now_playing_overlay.set(false);
+                        } else if *state.overlay.read() != ActiveOverlay::None {
+                            state.sfx("back");
                             state.overlay.set(ActiveOverlay::None);
                         }
                     }
                     Key::ArrowLeft if *state.overlay.read() == ActiveOverlay::None => {
                         let cur = *state.focused_index.read();
                         state.focused_index.set(cur.saturating_sub(1));
+                        state.sfx("nav");
                     }
                     Key::ArrowRight if *state.overlay.read() == ActiveOverlay::None => {
                         let len = state.filtered_games().len();
                         if len > 0 {
                             let cur = *state.focused_index.read();
                             state.focused_index.set((cur + 1).min(len - 1));
+                            state.sfx("nav");
+                        }
+                    }
+                    Key::ArrowUp if *state.overlay.read() == ActiveOverlay::None && state.settings.read().layout.mode == "grid" => {
+                        let cur = *state.focused_index.read();
+                        let cols = state.grid_columns();
+                        state.focused_index.set(cur.saturating_sub(cols));
+                        state.sfx("nav");
+                    }
+                    Key::ArrowDown if *state.overlay.read() == ActiveOverlay::None && state.settings.read().layout.mode == "grid" => {
+                        let len = state.filtered_games().len();
+                        if len > 0 {
+                            let cur = *state.focused_index.read();
+                            let cols = state.grid_columns();
+                            state.focused_index.set((cur + cols).min(len - 1));
+                            state.sfx("nav");
                         }
                     }
                     Key::Enter if *state.overlay.read() == ActiveOverlay::None => {
                         let list = state.filtered_games();
                         let idx = *state.focused_index.read();
                         if let Some(g) = list.get(idx).cloned() {
-                            launch_game_action(state.clone(), g);
+                            launch_game_action(state, g);
                         }
                     }
                     _ => {}
                 }
             },
 
-            // Ambient Full-Bleed Hero Backdrop
+            // Two-Layer Ambient Key-Art Crossfade Backdrop
             div { class: "backdrop-layer",
-                if let Some(ref bg) = backdrop_url {
-                    img { class: "backdrop-img", src: "{bg}", alt: "" }
+                if let Some(ref bg) = layer_a {
+                    img {
+                        class: "backdrop-bloom",
+                        src: "{bg}",
+                        style: if is_a_active { "opacity:0.24;" } else { "opacity:0;" },
+                        alt: ""
+                    }
+                    img {
+                        class: "backdrop-img",
+                        src: "{bg}",
+                        style: if is_a_active { "opacity:1;" } else { "opacity:0;" },
+                        alt: ""
+                    }
+                }
+                if let Some(ref bg) = layer_b {
+                    img {
+                        class: "backdrop-bloom",
+                        src: "{bg}",
+                        style: if !is_a_active { "opacity:0.24;" } else { "opacity:0;" },
+                        alt: ""
+                    }
+                    img {
+                        class: "backdrop-img",
+                        src: "{bg}",
+                        style: if !is_a_active { "opacity:1;" } else { "opacity:0;" },
+                        alt: ""
+                    }
                 }
                 div { class: "backdrop-scrim" }
             }
@@ -579,62 +1087,160 @@ fn App() -> Element {
                 GameDock { games: visible_games }
             }
 
-            // Now Playing Bar when a game session is active
-            if let Some(active_sess) = state.session.read().clone() {
-                div {
-                    style: "position:relative;z-index:16;padding:8px 28px;background:rgba(17,21,30,0.92);border-top:1px solid rgba(34,197,94,0.35);display:flex;align-items:center;justify-content:space-between;gap:12px;",
-                    div { style: "display:flex;align-items:center;gap:10px;",
-                        span { class: "live-dot" }
-                        span { style: "font-size:13px;font-weight:600;color:var(--ivory);", "Playing: {active_sess.game_title}" }
-                    }
-                    div { style: "display:flex;align-items:center;gap:8px;",
-                        button {
-                            class: "btn-primary emerald btn-sm",
-                            onclick: move |_| {
-                                let pid = active_sess.pid.unwrap_or(0);
-                                let dir = active_sess.install_dir.clone().unwrap_or_default();
-                                let win = dioxus::desktop::window();
-                                win.set_fullscreen(false);
-                                win.set_minimized(true);
-                                spawn(async move {
-                                    let _ = tokio::task::spawn_blocking(move || focus_game_window(pid, &dir)).await;
-                                });
-                            },
-                            IconPlay { size: 12 }
-                            span { "Resume" }
+            // Docked Now Playing Bar (visible when browsing library mid-session)
+            if let Some(ref active_sess) = active_session {
+                if !show_np_overlay {
+                    div {
+                        style: "position:relative;z-index:16;padding:8px 26px;background:rgba(13,16,23,0.94);border-top:1px solid rgba(16,185,129,0.4);display:flex;align-items:center;justify-content:space-between;gap:12px;",
+                        div {
+                            style: "display:flex;align-items:center;gap:10px;cursor:pointer;",
+                            onclick: move |_| state.show_now_playing_overlay.set(true),
+                            span { class: "live-dot" }
+                            span { style: "font-size:13px;font-weight:600;color:var(--ink);", "Playing: {active_sess.game_title}" }
+                            span { class: "tabular", style: "font-size:12px;color:var(--mute);",
+                                "{format_elapsed(active_sess.started_at.elapsed().as_secs())}"
+                            }
                         }
-                        button {
-                            class: "btn-danger btn-sm",
-                            onclick: move |_| {
-                                let sess = state.session.read().clone();
-                                if let Some(s) = sess {
-                                    let pid = s.pid.unwrap_or(0);
-                                    let dir = s.install_dir.unwrap_or_default();
-                                    state.end_active_session();
-                                    state.notify("Game session ended");
-                                    spawn(async move {
-                                        let _ = tokio::task::spawn_blocking(move || allydeck_core::hardware::process::kill_game(pid, &dir)).await;
-                                    });
-                                }
-                            },
-                            IconStop { size: 12 }
-                            span { "Stop" }
+                        div { style: "display:flex;align-items:center;gap:8px;",
+                            button {
+                                class: "btn-primary emerald btn-sm",
+                                onclick: move |_| resume_active_session(state),
+                                IconPlay { size: 12 }
+                                span { "Resume" }
+                            }
+                            button {
+                                class: "btn-danger btn-sm",
+                                onclick: move |_| {
+                                    let sess = state.session.read().clone();
+                                    if let Some(s) = sess {
+                                        let pid = s.pid.unwrap_or(0);
+                                        let dir = s.install_dir.unwrap_or_default();
+                                        state.end_active_session();
+                                        state.sfx("back");
+                                        state.notify("Game session ended");
+                                        spawn(async move {
+                                            let _ = tokio::task::spawn_blocking(move || kill_game(pid, &dir)).await;
+                                        });
+                                    }
+                                },
+                                IconStop { size: 12 }
+                                span { "End session" }
+                            }
                         }
                     }
                 }
             }
 
-            footer { class: "footer-rail",
-                div { class: "hint-group",
-                    span { class: "hint-item", span { class: "key-cap", "A" } "Play" }
-                    span { class: "hint-item", span { class: "key-cap", "X" } "Details" }
-                    span { class: "hint-item", span { class: "key-cap", "Y" } "Favorite" }
-                    span { class: "hint-item", span { class: "key-cap", "LB / RB" } "Switch store" }
+            // Persistent Docked Controller Legend (colored physical glyphs)
+            if show_footer {
+                footer { class: "footer-rail",
+                    div { class: "hint-group",
+                        span { class: "hint-item", ControllerGlyph { button: "A" } "Play" }
+                        span { class: "hint-item", ControllerGlyph { button: "X" } "Details" }
+                        span { class: "hint-item", ControllerGlyph { button: "Y" } "Favorite" }
+                        span { class: "hint-item", ControllerGlyph { button: "LB" } ControllerGlyph { button: "RB" } "Switch store" }
+                    }
+                    div { class: "hint-group",
+                        span { class: "hint-item", ControllerGlyph { button: "Start" } "Quick Access" }
+                        span { class: "hint-item", ControllerGlyph { button: "View" } "Settings" }
+                        span { class: "hint-item", ControllerGlyph { button: "F11" } "Fullscreen" }
+                    }
                 }
-                div { class: "hint-group",
-                    span { class: "hint-item", span { class: "key-cap", "Start" } "Quick Access" }
-                    span { class: "hint-item", span { class: "key-cap", "View" } "Settings" }
-                    span { class: "hint-item", span { class: "key-cap", "F11" } "Fullscreen" }
+            }
+
+            // Fullscreen Now Playing Overlay
+            if show_np_overlay {
+                if let Some(ref active_sess) = active_session {
+                    {
+                        let sess_game = state
+                            .games
+                            .read()
+                            .iter()
+                            .find(|g| g.id == active_sess.game_id)
+                            .cloned();
+                        let cover = sess_game.as_ref().and_then(|g| g.cover_url.clone());
+                        let elapsed = format_elapsed(active_sess.started_at.elapsed().as_secs());
+                        let gid = active_sess.game_id.clone();
+                        rsx! {
+                            div { class: "launch-overlay", style: "z-index:65;",
+                                if let Some(ref cov) = cover {
+                                    img { class: "launch-cover", src: "{cov}", alt: "{active_sess.game_title}" }
+                                }
+                                div { style: "display:inline-flex;align-items:center;gap:8px;padding:4px 12px;border-radius:99px;background:rgba(16,185,129,0.16);border:1px solid rgba(16,185,129,0.45);color:#6ee7b7;font-size:12px;font-weight:700;",
+                                    span { class: "live-dot" }
+                                    span { "NOW PLAYING" }
+                                    span { class: "tabular", "· {elapsed}" }
+                                }
+                                h2 { style: "font-size:30px;font-weight:700;letter-spacing:-0.02em;color:var(--ink);",
+                                    "{active_sess.game_title}"
+                                }
+                                div { style: "display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap;justify-content:center;",
+                                    button {
+                                        class: "btn-primary emerald",
+                                        onclick: move |_| resume_active_session(state),
+                                        ControllerGlyph { button: "A" }
+                                        IconPlay { size: 14 }
+                                        span { "Resume game" }
+                                    }
+                                    button {
+                                        class: "btn-secondary",
+                                        onclick: move |_| {
+                                            state.sfx("back");
+                                            state.show_now_playing_overlay.set(false);
+                                        },
+                                        ControllerGlyph { button: "B" }
+                                        span { "Browse library" }
+                                    }
+                                    button {
+                                        class: "btn-secondary",
+                                        onclick: move |_| {
+                                            state.sfx("drawer");
+                                            state.show_now_playing_overlay.set(false);
+                                            state.detail_game_id.set(Some(gid.clone()));
+                                            state.detail_tab.set("overview".to_string());
+                                            state.overlay.set(ActiveOverlay::Details);
+                                        },
+                                        ControllerGlyph { button: "X" }
+                                        span { "Game details" }
+                                    }
+                                    button {
+                                        class: "btn-danger",
+                                        onclick: move |_| {
+                                            let sess = state.session.read().clone();
+                                            if let Some(s) = sess {
+                                                let pid = s.pid.unwrap_or(0);
+                                                let dir = s.install_dir.unwrap_or_default();
+                                                state.end_active_session();
+                                                state.sfx("back");
+                                                state.notify("Game session ended");
+                                                spawn(async move {
+                                                    let _ = tokio::task::spawn_blocking(move || kill_game(pid, &dir)).await;
+                                                });
+                                            }
+                                        },
+                                        IconStop { size: 14 }
+                                        span { "End session" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Fullscreen Launch Handoff Overlay
+            if let Some(ref launch) = launching {
+                div { class: "launch-overlay",
+                    if let Some(ref cov) = launch.game.cover_url {
+                        img { class: "launch-cover", src: "{cov}", alt: "{launch.game.title}" }
+                    }
+                    h2 { style: "font-size:28px;font-weight:700;letter-spacing:-0.02em;color:var(--ink);",
+                        "{launch.game.title}"
+                    }
+                    div { style: "font-size:13px;color:var(--mute);", "{launch.status}" }
+                    div { style: "width:240px;height:4px;border-radius:99px;background:rgba(255,255,255,0.12);overflow:hidden;",
+                        div { style: "width:45%;height:100%;background:var(--crimson);border-radius:99px;animation:beaconPulse 1.1s ease-in-out infinite;" }
+                    }
                 }
             }
 

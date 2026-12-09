@@ -13,6 +13,14 @@ pub struct LayoutSettings {
     pub hero_mode: String,  // "on" | "compact" | "off"
     pub columns_auto: bool,
     pub manual_columns: u32,
+    #[serde(default = "default_true")]
+    pub show_header: bool,
+    #[serde(default = "default_true")]
+    pub show_footer: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for LayoutSettings {
@@ -24,6 +32,8 @@ impl Default for LayoutSettings {
             hero_mode: "on".to_string(),
             columns_auto: true,
             manual_columns: 5,
+            show_header: true,
+            show_footer: true,
         }
     }
 }
@@ -65,8 +75,17 @@ impl Default for ScannerSettings {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MetadataSettings {
+    #[serde(default)]
     pub steam_grid_db_api_key: String,
+    #[serde(default)]
     pub rawg_api_key: String,
+    #[serde(default)]
+    pub igdb_client_id: String,
+    #[serde(default)]
+    pub igdb_client_secret: String,
+    #[serde(default)]
+    pub the_games_db_key: String,
+    #[serde(default)]
     pub auto_fetch_covers: bool,
 }
 

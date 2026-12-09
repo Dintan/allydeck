@@ -15,10 +15,15 @@ pub mod imp {
         PROCESS_TERMINATE, WaitForSingleObject,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{keybd_event, KEYEVENTF_KEYUP};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-        IsWindowVisible, PostMessageW, SetForegroundWindow, ShowWindowAsync, SwitchToThisWindow,
-        SW_MINIMIZE, SW_RESTORE, SW_SHOW, WM_CLOSE,
+        EnumWindows, GetForegroundWindow, GetWindowLongW, GetWindowRect,
+        GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SetForegroundWindow,
+        SetWindowLongW, SetWindowPos, ShowWindowAsync, SwitchToThisWindow, GWL_STYLE,
+        HWND_NOTOPMOST, HWND_TOP, SWP_FRAMECHANGED, SWP_NOOWNERZORDER, SWP_SHOWWINDOW,
+        SW_MINIMIZE, SW_RESTORE, SW_SHOW, WM_CLOSE, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
     };
 
     const VK_TAB: u8 = 0x09;
@@ -390,6 +395,66 @@ pub mod imp {
             keybd_event(VK_RETURN, 0, KEYEVENTF_KEYUP, 0);
         }
     }
+
+    pub fn set_native_borderless_fullscreen(hwnd_raw: isize, fullscreen: bool) -> bool {
+        if hwnd_raw == 0 {
+            return false;
+        }
+        let hwnd = HWND(hwnd_raw as *mut _);
+        unsafe {
+            let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !GetMonitorInfoW(hmon, &mut mi).as_bool() {
+                return false;
+            }
+            let r = mi.rcMonitor;
+            if fullscreen {
+                let style = (WS_POPUP | WS_VISIBLE).0 as i32;
+                SetWindowLongW(hwnd, GWL_STYLE, style);
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOP,
+                    r.left,
+                    r.top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                );
+                true
+            } else {
+                let style = (WS_OVERLAPPEDWINDOW | WS_VISIBLE).0 as i32;
+                SetWindowLongW(hwnd, GWL_STYLE, style);
+                let w = ((r.right - r.left) as f32 * 0.82) as i32;
+                let h = ((r.bottom - r.top) as f32 * 0.82) as i32;
+                let x = r.left + ((r.right - r.left) - w) / 2;
+                let y = r.top + ((r.bottom - r.top) - h) / 2;
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_NOTOPMOST,
+                    x,
+                    y,
+                    w.max(1024),
+                    h.max(640),
+                    SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                );
+                false
+            }
+        }
+    }
+
+    pub fn is_native_fullscreen(hwnd_raw: isize) -> bool {
+        if hwnd_raw == 0 {
+            return false;
+        }
+        let hwnd = HWND(hwnd_raw as *mut _);
+        unsafe {
+            let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+            (style & WS_POPUP.0) != 0 && (style & WS_OVERLAPPEDWINDOW.0) == 0
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -414,9 +479,16 @@ pub mod imp {
         0
     }
     pub fn send_ctrl_v_and_enter(_hwnd_raw: isize, _press_tab_first: bool) {}
+    pub fn set_native_borderless_fullscreen(_hwnd_raw: isize, fullscreen: bool) -> bool {
+        fullscreen
+    }
+    pub fn is_native_fullscreen(_hwnd_raw: isize) -> bool {
+        true
+    }
 }
 
 pub use imp::{
-    find_ubisoft_popup_window, focus_game_window, is_directory_active, is_pid_alive,
-    is_window_still_visible, kill_game, send_ctrl_v_and_enter, sweep_store_popups,
+    find_ubisoft_popup_window, focus_game_window, is_directory_active, is_native_fullscreen,
+    is_pid_alive, is_window_still_visible, kill_game, send_ctrl_v_and_enter,
+    set_native_borderless_fullscreen, sweep_store_popups,
 };
