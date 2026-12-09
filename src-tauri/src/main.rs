@@ -120,6 +120,19 @@ impl WindowController for TauriWindowController {
             }
         }
     }
+
+    fn main_hwnd(&self) -> Option<isize> {
+        #[cfg(windows)]
+        {
+            return self
+                .app
+                .get_webview_window("main")
+                .and_then(|w| w.hwnd().ok())
+                .map(|h| h.0 as isize);
+        }
+        #[cfg(not(windows))]
+        None
+    }
 }
 
 #[cfg(windows)]

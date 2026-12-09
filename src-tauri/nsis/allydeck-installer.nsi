@@ -1,8 +1,8 @@
 !include "MUI2.nsh"
 
 Unicode True
-Name "AllyDeck 2.0.0"
-OutFile "..\..\release\AllyDeck_2.0.0_x64-setup.exe"
+Name "AllyDeck 2.1.0"
+OutFile "..\..\release\AllyDeck_2.1.0_x64-setup.exe"
 InstallDir "$LOCALAPPDATA\AllyDeck"
 InstallDirRegKey HKCU "Software\AllyDeck" "InstallDir"
 RequestExecutionLevel user
@@ -54,7 +54,7 @@ Section "AllyDeck" SecMain
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "Software\AllyDeck" "InstallDir" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AllyDeck" "DisplayName" "AllyDeck"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AllyDeck" "DisplayVersion" "2.0.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AllyDeck" "DisplayVersion" "2.1.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AllyDeck" "Publisher" "Antigravity"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AllyDeck" "DisplayIcon" "$INSTDIR\AllyDeck.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AllyDeck" "UninstallString" '"$INSTDIR\Uninstall.exe"'

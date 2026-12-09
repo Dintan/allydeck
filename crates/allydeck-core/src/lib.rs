@@ -142,6 +142,7 @@ pub trait WindowController: Send + Sync + 'static {
     fn summon_from_hid(&self);
     fn quit(&self);
     fn set_kiosk_temp(&self, kiosk: bool);
+    fn main_hwnd(&self) -> Option<isize>;
 }
 
 pub fn allydeck_user_dir() -> std::path::PathBuf {

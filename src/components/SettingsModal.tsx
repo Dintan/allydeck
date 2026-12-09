@@ -10,6 +10,7 @@ import { ControllerBadge } from './ControllerBadge';
 import { isAppInputActive } from '../hooks/inputGate';
 import { soundEngine } from '../services/sound/soundEngine';
 import { libraryManager } from '../services/scanners/libraryManager';
+import { APP_VERSION } from '../version';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -572,9 +573,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <div className="flex items-center gap-2.5">
               <span className="live-beacon" />
               <div>
-                <h2 className="font-display text-base font-bold text-white tracking-tight">
-                  System settings
-                </h2>
+                <div className="flex items-center gap-2">
+                  <h2 className="font-display text-base font-bold text-white tracking-tight">
+                    System settings
+                  </h2>
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] text-white/60">
+                    v{APP_VERSION}
+                  </span>
+                </div>
                 <span className="text-xs text-white/50 block mt-0.5">
                   Display, storage, store integrations & metadata
                 </span>
@@ -931,7 +937,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <button
                   type="button"
                   disabled={isScanning}
-                  className="px-3 py-1.5 rounded-xl console-btn-primary text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isScanning) onRescanLibrary();
+                  }}
+                  className="px-3 py-1.5 rounded-xl console-btn-primary text-white text-xs font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${isScanning ? 'animate-spin' : ''}`} />
                   <span>{isScanning ? 'Scanning' : 'Scan now'}</span>

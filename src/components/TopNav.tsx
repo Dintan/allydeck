@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { ControllerBadge } from './ControllerBadge';
 import { soundEngine } from '../services/sound/soundEngine';
+import { APP_VERSION } from '../version';
 
 interface TopNavProps {
   currentFilter: GameSource | 'all' | 'favorites';
@@ -91,7 +92,7 @@ export const TopNav: React.FC<TopNavProps> = ({
       {/* Left: Brand & Category Navigation */}
       <div className="flex items-center gap-3.5 flex-1 min-w-0 overflow-hidden">
         {/* Brand Lockup */}
-        <div className="flex items-center gap-2 shrink-0 select-none pr-1">
+        <div className="flex items-center gap-2 shrink-0 select-none pr-1" title={`AllyDeck v${APP_VERSION}`}>
           <span className="live-beacon" title="System Active" />
           <span className="font-display font-bold text-sm tracking-tight text-white">
             AllyDeck

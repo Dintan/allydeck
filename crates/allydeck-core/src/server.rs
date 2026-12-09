@@ -1,4 +1,5 @@
 use crate::directory::{get_mounted_drives, list_subdirectories};
+use crate::hardware::dialogs::{pick_executable, pick_folder, pick_image};
 use crate::hardware::fse::manage_fse_home;
 use crate::hardware::power::system_power;
 use crate::hardware::process::{
@@ -108,6 +109,7 @@ pub async fn start_http_server(
         .route("/api/metadata/hltb", get(api_hltb_get).post(api_hltb_post))
         .route("/api/browse-folder", post(api_browse_folder))
         .route("/api/browse-file", post(api_browse_file))
+        .route("/api/browse-image", post(api_browse_image))
         .route("/api/hardware/telemetry", get(api_telemetry))
         .route("/api/hardware/volume", post(api_volume))
         .route("/api/hardware/brightness", post(api_brightness))
@@ -404,51 +406,110 @@ async fn api_hltb_post(headers: HeaderMap, Json(params): Json<HltbParams>) -> Re
     run_hltb(params).await.into_response()
 }
 
-async fn api_browse_folder(headers: HeaderMap) -> Response {
+async fn api_browse_folder(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Response {
     if !check_local_post(&headers) {
         return (StatusCode::FORBIDDEN, Json(json!({ "success": false }))).into_response();
     }
-    let picked = tokio::task::spawn_blocking(|| {
-        let mut dlg = rfd::FileDialog::new().set_title("Select Game or ROM Folder");
-        let drives = get_mounted_drives();
-        let preferred = drives
-            .iter()
-            .find(|d| !d.drive_letter.eq_ignore_ascii_case("C"))
-            .or_else(|| drives.first());
-        if let Some(d) = preferred {
-            dlg = dlg.set_directory(&d.root);
-        }
-        dlg.pick_folder().map(|p| p.to_string_lossy().to_string())
-    })
-    .await
-    .ok()
-    .flatten();
+    let hwnd = state.window.main_hwnd();
+    let picked = tokio::task::spawn_blocking(move || pick_folder(hwnd))
+        .await
+        .ok()
+        .flatten();
     Json(json!({ "success": true, "path": picked })).into_response()
 }
 
-async fn api_browse_file(headers: HeaderMap) -> Response {
+async fn api_browse_file(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Response {
     if !check_local_post(&headers) {
         return (StatusCode::FORBIDDEN, Json(json!({ "success": false }))).into_response();
     }
-    let picked = tokio::task::spawn_blocking(|| {
-        let mut dlg = rfd::FileDialog::new()
-            .set_title("Select Game Executable")
-            .add_filter("Game Executables", &["exe", "lnk", "bat", "cmd", "iso"])
-            .add_filter("All Files", &["*"]);
-        let drives = get_mounted_drives();
-        let preferred = drives
-            .iter()
-            .find(|d| !d.drive_letter.eq_ignore_ascii_case("C"))
-            .or_else(|| drives.first());
-        if let Some(d) = preferred {
-            dlg = dlg.set_directory(&d.root);
-        }
-        dlg.pick_file().map(|p| p.to_string_lossy().to_string())
-    })
-    .await
-    .ok()
-    .flatten();
+    let hwnd = state.window.main_hwnd();
+    let picked = tokio::task::spawn_blocking(move || pick_executable(hwnd))
+        .await
+        .ok()
+        .flatten();
     Json(json!({ "success": true, "path": picked })).into_response()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct BrowseImageReq {
+    game_id: Option<String>,
+    slot: Option<String>,
+}
+
+async fn api_browse_image(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: Option<Json<BrowseImageReq>>,
+) -> Response {
+    if !check_local_post(&headers) {
+        return (StatusCode::FORBIDDEN, Json(json!({ "success": false }))).into_response();
+    }
+    let req = body.map(|b| b.0).unwrap_or_default();
+    let hwnd = state.window.main_hwnd();
+    let picked = tokio::task::spawn_blocking(move || pick_image(hwnd))
+        .await
+        .ok()
+        .flatten();
+    let Some(src_path) = picked else {
+        return Json(json!({ "success": true, "url": null, "path": null })).into_response();
+    };
+    let Ok(bytes) = std::fs::read(&src_path) else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "success": false, "error": "Failed to read selected image" })),
+        )
+            .into_response();
+    };
+    let ext = Path::new(&src_path)
+        .extension()
+        .and_then(|s| s.to_str())
+        .map(|s| s.to_lowercase())
+        .filter(|e| matches!(e.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "svg"))
+        .unwrap_or_else(|| "png".to_string());
+    let sanitize = |s: &str, max: usize| -> String {
+        s.chars()
+            .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+            .take(max)
+            .collect()
+    };
+    let safe_id = sanitize(req.game_id.as_deref().unwrap_or("game"), 64);
+    let safe_slot = sanitize(req.slot.as_deref().unwrap_or("art"), 24);
+    let prefix = format!("{safe_id}_{safe_slot}_");
+
+    let _ = std::fs::create_dir_all(&state.custom_artwork_dir);
+    if let Ok(entries) = std::fs::read_dir(&state.custom_artwork_dir) {
+        for e in entries.flatten() {
+            if e.file_name().to_string_lossy().starts_with(&prefix) {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let filename = format!("{prefix}{ts}.{ext}");
+    let dest = state.custom_artwork_dir.join(&filename);
+    match std::fs::write(&dest, bytes) {
+        Ok(_) => Json(json!({
+            "success": true,
+            "url": format!("/custom-artwork/{filename}"),
+            "path": src_path
+        }))
+        .into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "success": false, "error": e.to_string() })),
+        )
+            .into_response(),
+    }
 }
 
 async fn api_telemetry(State(state): State<Arc<AppState>>) -> Json<Value> {

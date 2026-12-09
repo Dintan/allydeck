@@ -1,5 +1,6 @@
 pub mod asus;
 pub mod audio;
+pub mod dialogs;
 pub mod display;
 pub mod fse;
 pub mod hid;

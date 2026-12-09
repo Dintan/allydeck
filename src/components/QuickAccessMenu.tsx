@@ -391,7 +391,7 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
                     onSetTdpProfile('silent');
                   }}
                   className={`py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 transition-all cursor-pointer ${
-                    hardware.tdpProfile === 'silent' || hardware.tdpWatts === 10
+                    hardware.tdpProfile === 'silent'
                       ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
                       : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
                   }`}
@@ -407,7 +407,7 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
                     onSetTdpProfile('performance');
                   }}
                   className={`py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 transition-all cursor-pointer ${
-                    hardware.tdpProfile === 'performance' || hardware.tdpWatts === 15
+                    hardware.tdpProfile === 'performance'
                       ? 'bg-white/[0.14] text-white font-semibold shadow-sm border border-white/15'
                       : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
                   }`}
@@ -423,7 +423,7 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
                     onSetTdpProfile('turbo');
                   }}
                   className={`py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 transition-all cursor-pointer ${
-                    hardware.tdpProfile === 'turbo' || hardware.tdpWatts === 25
+                    hardware.tdpProfile === 'turbo'
                       ? 'bg-rose-600 text-white font-semibold shadow-sm'
                       : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
                   }`}
@@ -439,7 +439,7 @@ export const QuickAccessMenu: React.FC<QuickAccessMenuProps> = ({
                     onSetTdpProfile('ultra');
                   }}
                   className={`py-1.5 rounded-lg text-xs font-medium flex flex-col items-center gap-0.5 transition-all cursor-pointer ${
-                    hardware.tdpProfile === 'ultra' || hardware.tdpWatts === 30 || hardware.tdpWatts === 35
+                    hardware.tdpProfile === 'ultra'
                       ? 'bg-rose-600 text-white font-semibold shadow-sm'
                       : 'text-white/55 hover:text-white hover:bg-white/[0.04]'
                   }`}

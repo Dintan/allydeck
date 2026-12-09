@@ -1867,7 +1867,32 @@ export const GameDetailModal: React.FC<GameDetailModalProps> = ({
                       onChange={handleFileUpload}
                     />
                     <button
-                      onClick={() => fileInputRef.current?.click()}
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          const cur = getCurrentGame();
+                          const res = await fetch('/api/browse-image', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({
+                              gameId: cur?.id || 'game',
+                              slot: artworkSubTab,
+                            }),
+                          });
+                          if (res.ok) {
+                            const data = await res.json();
+                            if (data.success && data.url) {
+                              applyArtwork(data.url);
+                              soundEngine.playSelect();
+                              return;
+                            }
+                            if (data.success && data.url === null) {
+                              return; // User cancelled native dialog
+                            }
+                          }
+                        } catch {}
+                        fileInputRef.current?.click();
+                      }}
                       className="px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] active:scale-95 text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer transition-all"
                     >
                       <Upload className="w-3.5 h-3.5" />
