@@ -15,6 +15,7 @@ $pkgName = "Antigravity.AllyDeck"
 
 if ([string]::IsNullOrWhiteSpace($InstallDir)) {
     $candidates = @(
+        (Join-Path $env:LOCALAPPDATA "AllyDeck"),
         (Join-Path $env:LOCALAPPDATA "Programs\allydeck"),
         (Split-Path (Split-Path (Split-Path $here -Parent) -Parent) -Parent),
         (Split-Path (Split-Path $here -Parent) -Parent),

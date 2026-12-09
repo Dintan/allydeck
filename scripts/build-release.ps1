@@ -29,10 +29,12 @@ try {
     $st = $st -replace 'pub const APP_VERSION: &str = "[^"]+";', "pub const APP_VERSION: &str = `"$Version`";"
     Write-Utf8NoBom "crates\allydeck-app\src\state.rs" $st
 
-    # 3. fse-identity/AppxManifest.xml & fse-meta.json
+    # 3. fse-identity/AppxManifest.xml & fse-meta.json (ONLY update <Identity Version="..."/>)
     $manifest = (Get-Content "fse-identity\AppxManifest.xml" -Raw).TrimStart([char]0xFEFF)
-    $manifest = $manifest -replace 'Version="[^"]+"', "Version=`"$Version.0`""
+    $manifest = [regex]::Replace($manifest, '(<Identity\b[^>]*?\bVersion=)"[^"]+"', "`${1}`"$Version.0`"")
     Write-Utf8NoBom "fse-identity\AppxManifest.xml" $manifest
+    # Verify AppxManifest.xml parses cleanly as valid XML
+    $null = [xml](Get-Content "fse-identity\AppxManifest.xml" -Raw)
 
     $fseMeta = (Get-Content "fse-identity\fse-meta.json" -Raw).TrimStart([char]0xFEFF)
     $fseMeta = $fseMeta -replace '"version":\s*"[^"]+"', "`"version`": `"$Version.0`""
