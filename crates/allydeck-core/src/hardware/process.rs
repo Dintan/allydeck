@@ -114,6 +114,31 @@ pub mod imp {
         norm_img == norm_dir || norm_img.starts_with(&format!("{norm_dir}\\"))
     }
 
+    pub fn is_steam_app_active(app_id: &str) -> bool {
+        let Ok(target_id) = app_id.trim().parse::<u32>() else {
+            return false;
+        };
+        use winreg::enums::HKEY_CURRENT_USER;
+        use winreg::RegKey;
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        if let Ok(steam) = hkcu.open_subkey(r"Software\Valve\Steam") {
+            if let Ok(running_id) = steam.get_value::<u32, _>("RunningAppID") {
+                if running_id == target_id {
+                    return true;
+                }
+            }
+        }
+        let app_sub = format!(r"Software\Valve\Steam\Apps\{target_id}");
+        if let Ok(app_key) = hkcu.open_subkey(&app_sub) {
+            for flag in ["Running", "Updating", "Launching"] {
+                if app_key.get_value::<u32, _>(flag).unwrap_or(0) == 1 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn is_directory_active(dir_path: &str) -> bool {
         let Some(norm_dir) = normalize_dir(dir_path) else {
             return false;
@@ -514,6 +539,9 @@ pub mod imp {
     pub fn is_pid_alive(_pid: u32) -> bool {
         false
     }
+    pub fn is_steam_app_active(_app_id: &str) -> bool {
+        false
+    }
     pub fn is_directory_active(_dir_path: &str) -> bool {
         false
     }
@@ -542,6 +570,7 @@ pub mod imp {
 
 pub use imp::{
     apply_dark_dwm_borderless, find_ubisoft_popup_window, focus_game_window,
-    is_directory_active, is_native_fullscreen, is_pid_alive, is_window_still_visible, kill_game,
-    send_ctrl_v_and_enter, set_native_borderless_fullscreen, sweep_store_popups,
+    is_directory_active, is_native_fullscreen, is_pid_alive, is_steam_app_active,
+    is_window_still_visible, kill_game, send_ctrl_v_and_enter, set_native_borderless_fullscreen,
+    sweep_store_popups,
 };

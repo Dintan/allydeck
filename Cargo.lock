@@ -19,7 +19,7 @@ dependencies = [
 
 [[package]]
 name = "allydeck-app"
-version = "3.2.18"
+version = "3.2.19"
 dependencies = [
  "allydeck-core",
  "dioxus",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "allydeck-core"
-version = "3.2.18"
+version = "3.2.19"
 dependencies = [
  "axum",
  "base64 0.22.1",

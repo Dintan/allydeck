@@ -8,8 +8,8 @@ use allydeck_core::gamepad::{spawn_xinput_poller, GamepadEvent};
 use allydeck_core::hardware::dialogs::pick_executable;
 use allydeck_core::hardware::power::system_power;
 use allydeck_core::hardware::process::{
-    apply_dark_dwm_borderless, focus_game_window, is_directory_active, is_pid_alive, kill_game,
-    sweep_store_popups,
+    apply_dark_dwm_borderless, focus_game_window, is_directory_active, is_pid_alive,
+    is_steam_app_active, kill_game, sweep_store_popups,
 };
 use allydeck_core::hardware::HardwareManager;
 use allydeck_core::storage::{create_manual_game, custom_artwork_dir, save_games};
@@ -374,20 +374,45 @@ fn App() -> Element {
                         st.telemetry.set(t);
                     }
 
-                    // Active game watchdog
+                    // Active game watchdog (store launchers like Steam get a 25s startup grace period,
+                    // check Steam's live RunningAppID/Apps registry keys, and require 2 consecutive misses)
                     let active_sess = st.session.read().clone();
                     if let Some(sess) = active_sess {
-                        if sess.started_at.elapsed().as_secs() >= 8 {
+                        let is_store_launch = matches!(
+                            sess.source.as_str(),
+                            "steam" | "epic" | "gog" | "xbox"
+                        );
+                        let grace_secs = if is_store_launch { 25 } else { 10 };
+                        if sess.started_at.elapsed().as_secs() >= grace_secs {
                             let pid = sess.pid.unwrap_or(0);
                             let dir = sess.install_dir.clone().unwrap_or_default();
+                            let steam_app = if sess.source == "steam" {
+                                sess.app_id.clone()
+                            } else {
+                                None
+                            };
                             let still_alive = tokio::task::spawn_blocking(move || {
                                 (pid > 0 && is_pid_alive(pid))
                                     || (!dir.is_empty() && is_directory_active(&dir))
+                                    || steam_app
+                                        .as_deref()
+                                        .map(is_steam_app_active)
+                                        .unwrap_or(false)
                             })
                             .await
                             .unwrap_or(false);
 
-                            if !still_alive {
+                            if still_alive {
+                                if sess.miss_count > 0 {
+                                    if let Some(ref mut s) = *st.session.write() {
+                                        s.miss_count = 0;
+                                    }
+                                }
+                            } else if sess.miss_count < 1 {
+                                if let Some(ref mut s) = *st.session.write() {
+                                    s.miss_count = s.miss_count.saturating_add(1);
+                                }
+                            } else {
                                 st.end_active_session();
                                 if st.settings.read().fse.restore_on_exit {
                                     sweep_store_popups();

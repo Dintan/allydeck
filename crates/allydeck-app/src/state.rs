@@ -13,15 +13,18 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.18";
+pub const APP_VERSION: &str = "3.2.19";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
     pub game_id: String,
     pub game_title: String,
+    pub source: String,
+    pub app_id: Option<String>,
     pub pid: Option<u32>,
     pub install_dir: Option<String>,
     pub started_at: Instant,
+    pub miss_count: u32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -284,9 +287,12 @@ impl DeckState {
         self.session.set(Some(ActiveSession {
             game_id: game.id.clone(),
             game_title: game.title.clone(),
+            source: game.source.clone(),
+            app_id: game.app_id.clone(),
             pid,
             install_dir: game.install_dir.clone(),
             started_at: Instant::now(),
+            miss_count: 0,
         }));
         self.show_now_playing_overlay.set(true);
     }
