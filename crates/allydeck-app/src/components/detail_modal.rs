@@ -31,6 +31,24 @@ pub fn DetailModal() -> Element {
     let mut hltb_results = use_signal(Vec::<HltbResult>::new);
     let mut hltb_status = use_signal(|| Option::<String>::None);
     let mut hltb_auto_tried = use_signal(|| false);
+    let mut edit_hltb_main = use_signal(|| {
+        game.hltb
+            .as_ref()
+            .map(|h| h.main.to_string())
+            .unwrap_or_default()
+    });
+    let mut edit_hltb_extra = use_signal(|| {
+        game.hltb
+            .as_ref()
+            .map(|h| h.extra.to_string())
+            .unwrap_or_default()
+    });
+    let mut edit_hltb_comp = use_signal(|| {
+        game.hltb
+            .as_ref()
+            .map(|h| h.completionist.to_string())
+            .unwrap_or_default()
+    });
 
     // Editable metadata & launch fields
     let mut edit_title = use_signal(|| game.title.clone());
@@ -422,6 +440,67 @@ pub fn DetailModal() -> Element {
 
                         if let Some(ref msg) = *hltb_status.read() {
                             div { style: "font-size:12px;color:var(--mute);margin-top:2px;", "{msg}" }
+                        }
+
+                        // Manual HLTB Hours Entry (useful whenever HLTB is gated by anti-bot challenge)
+                        div { style: "display:grid;grid-template-columns:repeat(3,1fr) auto;gap:8px;align-items:end;margin-top:4px;",
+                            div { style: "display:flex;flex-direction:column;gap:4px;",
+                                span { style: "font-size:11px;color:var(--mute);", "Main (hrs)" }
+                                input {
+                                    class: "text-input tabular",
+                                    r#type: "number",
+                                    min: "0",
+                                    placeholder: "0",
+                                    value: "{edit_hltb_main}",
+                                    oninput: move |ev| edit_hltb_main.set(ev.value()),
+                                }
+                            }
+                            div { style: "display:flex;flex-direction:column;gap:4px;",
+                                span { style: "font-size:11px;color:var(--mute);", "Extra (hrs)" }
+                                input {
+                                    class: "text-input tabular",
+                                    r#type: "number",
+                                    min: "0",
+                                    placeholder: "0",
+                                    value: "{edit_hltb_extra}",
+                                    oninput: move |ev| edit_hltb_extra.set(ev.value()),
+                                }
+                            }
+                            div { style: "display:flex;flex-direction:column;gap:4px;",
+                                span { style: "font-size:11px;color:var(--mute);", "100% (hrs)" }
+                                input {
+                                    class: "text-input tabular",
+                                    r#type: "number",
+                                    min: "0",
+                                    placeholder: "0",
+                                    value: "{edit_hltb_comp}",
+                                    oninput: move |ev| edit_hltb_comp.set(ev.value()),
+                                }
+                            }
+                            button {
+                                class: "btn-primary btn-sm",
+                                onclick: {
+                                    let g_manual = game.clone();
+                                    move |_| {
+                                        let m = edit_hltb_main.read().trim().parse::<u32>().unwrap_or(0);
+                                        let e = edit_hltb_extra.read().trim().parse::<u32>().unwrap_or(0);
+                                        let c = edit_hltb_comp.read().trim().parse::<u32>().unwrap_or(0);
+                                        let mut updated = g_manual.clone();
+                                        updated.hltb = Some(HltbData {
+                                            main: m,
+                                            extra: e,
+                                            completionist: c,
+                                            hltb_id: updated.hltb.as_ref().and_then(|h| h.hltb_id),
+                                            game_name: Some(updated.title.clone()),
+                                        });
+                                        state.update_game(updated);
+                                        hltb_status.set(None);
+                                        state.sfx("success");
+                                        state.notify("HowLongToBeat hours saved");
+                                    }
+                                },
+                                "Save hours"
+                            }
                         }
 
                         for cand in hltb_results.read().clone() {
