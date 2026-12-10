@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.19";
+pub const APP_VERSION: &str = "3.2.20";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -144,6 +144,11 @@ impl DeckState {
         if target {
             win.set_maximized(false);
             win.set_decorations(false);
+            #[cfg(windows)]
+            {
+                use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+                win.window.set_undecorated_shadow(false);
+            }
             win.set_fullscreen(true);
             if let Some(hwnd) = *self.main_hwnd.read() {
                 apply_dark_dwm_borderless(hwnd);

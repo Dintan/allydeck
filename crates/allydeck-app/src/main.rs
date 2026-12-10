@@ -248,6 +248,17 @@ fn main() {
         });
     });
 
+    #[cfg(windows)]
+    let window = {
+        use dioxus::desktop::tao::platform::windows::WindowBuilderExtWindows;
+        WindowBuilder::new()
+            .with_title("AllyDeck")
+            .with_inner_size(LogicalSize::new(1280.0, 720.0))
+            .with_decorations(false)
+            .with_undecorated_shadow(false)
+            .with_fullscreen(Some(Fullscreen::Borderless(None)))
+    };
+    #[cfg(not(windows))]
     let window = WindowBuilder::new()
         .with_title("AllyDeck")
         .with_inner_size(LogicalSize::new(1280.0, 720.0))
@@ -310,6 +321,14 @@ fn App() -> Element {
             let win = dioxus::desktop::window();
             win.set_focus();
             let _ = document::eval("document.querySelector('.deck-root')?.focus();");
+            #[cfg(windows)]
+            let hwnd_opt = {
+                use dioxus::desktop::tao::platform::windows::WindowExtWindows;
+                win.window.set_undecorated_shadow(false);
+                let h = win.window.hwnd();
+                if h != 0 { Some(h) } else { find_our_main_hwnd() }
+            };
+            #[cfg(not(windows))]
             let hwnd_opt = st.main_hwnd.read().or_else(find_our_main_hwnd);
             if let Some(hwnd) = hwnd_opt {
                 st.main_hwnd.set(Some(hwnd));

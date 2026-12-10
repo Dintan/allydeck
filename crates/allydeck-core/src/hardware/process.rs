@@ -519,6 +519,26 @@ pub mod imp {
             let border_color: u32 = 0x000C_0908;
             let _ = dwm_set(hwnd, 34, &border_color as *const u32 as *const _, 4);
             let _ = dwm_set(hwnd, 35, &border_color as *const u32 as *const _, 4);
+
+            // Reset any DWM extended frame margins to 0 so no 1px shadow/frame line bleeds in
+            #[repr(C)]
+            struct Margins {
+                left: i32,
+                right: i32,
+                top: i32,
+                bottom: i32,
+            }
+            type DwmExtendFn = unsafe extern "system" fn(HWND, *const Margins) -> i32;
+            if let Some(ext_proc) = GetProcAddress(hmod, s!("DwmExtendFrameIntoClientArea")) {
+                let dwm_extend: DwmExtendFn = std::mem::transmute(ext_proc);
+                let zero = Margins {
+                    left: 0,
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                };
+                let _ = dwm_extend(hwnd, &zero);
+            }
         }
     }
 
