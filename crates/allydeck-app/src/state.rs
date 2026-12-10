@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.17";
+pub const APP_VERSION: &str = "3.2.18";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -144,6 +144,10 @@ impl DeckState {
             win.set_fullscreen(true);
             if let Some(hwnd) = *self.main_hwnd.read() {
                 apply_dark_dwm_borderless(hwnd);
+                spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+                    apply_dark_dwm_borderless(hwnd);
+                });
             }
         } else {
             win.set_fullscreen(false);

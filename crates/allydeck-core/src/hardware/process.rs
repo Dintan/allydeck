@@ -450,10 +450,32 @@ pub mod imp {
             return;
         }
         use windows::core::{s, w};
+        use windows::Win32::Foundation::COLORREF;
+        use windows::Win32::Graphics::Gdi::CreateSolidBrush;
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            EnumChildWindows, SetClassLongPtrW, GCLP_HBRBACKGROUND,
+        };
 
         type DwmSetAttrFn = unsafe extern "system" fn(HWND, u32, *const std::ffi::c_void, u32) -> i32;
         unsafe {
+            // Paint the Win32 window class background brush #08090c (BGR: 0x000C0908) so any
+            // 1px fractional-DPI seam between tao and WebView2 is obsidian, never white.
+            let obsidian_bgr = COLORREF(0x000C_0908);
+            let brush = CreateSolidBrush(obsidian_bgr);
+            if !brush.0.is_null() {
+                let _ = SetClassLongPtrW(HWND(hwnd_raw as *mut _), GCLP_HBRBACKGROUND, brush.0 as isize);
+                unsafe extern "system" fn child_cb(child: HWND, lp: LPARAM) -> BOOL {
+                    let _ = SetClassLongPtrW(child, GCLP_HBRBACKGROUND, lp.0);
+                    BOOL(1)
+                }
+                let _ = EnumChildWindows(
+                    HWND(hwnd_raw as *mut _),
+                    Some(child_cb),
+                    LPARAM(brush.0 as isize),
+                );
+            }
+
             let Ok(hmod) = LoadLibraryW(w!("dwmapi.dll")) else {
                 return;
             };
@@ -465,12 +487,13 @@ pub mod imp {
             // DWMWA_USE_IMMERSIVE_DARK_MODE = 20
             let dark: u32 = 1;
             let _ = dwm_set(hwnd, 20, &dark as *const u32 as *const _, 4);
-            // DWMWA_BORDER_COLOR = 34, DWMWA_COLOR_NONE = 0xFFFFFFFE (kills Win11 1px white border)
-            let no_border: u32 = 0xFFFF_FFFE;
-            let _ = dwm_set(hwnd, 34, &no_border as *const u32 as *const _, 4);
             // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1
             let no_round: u32 = 1;
             let _ = dwm_set(hwnd, 33, &no_round as *const u32 as *const _, 4);
+            // DWMWA_BORDER_COLOR = 34 & DWMWA_CAPTION_COLOR = 35 -> exact #08090c (0x000C0908)
+            let border_color: u32 = 0x000C_0908;
+            let _ = dwm_set(hwnd, 34, &border_color as *const u32 as *const _, 4);
+            let _ = dwm_set(hwnd, 35, &border_color as *const u32 as *const _, 4);
         }
     }
 
