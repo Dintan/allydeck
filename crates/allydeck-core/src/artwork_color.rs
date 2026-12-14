@@ -27,6 +27,15 @@ impl Default for HeroAmbientColors {
 static COLOR_CACHE: Lazy<Mutex<HashMap<String, HeroAmbientColors>>> =
     Lazy::new(|| Mutex::new(load_color_cache()));
 
+static HTTP_CLIENT: Lazy<reqwest::Client> = Lazy::new(|| {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(4))
+        .pool_max_idle_per_host(6)
+        .user_agent("AllyDeck/3.3")
+        .build()
+        .unwrap_or_else(|_| reqwest::Client::new())
+});
+
 fn cache_path() -> std::path::PathBuf {
     allydeck_user_dir().join("hero_colors.json")
 }
@@ -127,13 +136,8 @@ async fn load_image_bytes(url: &str) -> Option<Vec<u8>> {
         return None;
     }
 
-    // 4. Remote HTTP/HTTPS artwork URL (zero CORS restrictions in Rust)
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(6))
-        .user_agent("AllyDeck/3.3")
-        .build()
-        .ok()?;
-    let resp = client.get(url).send().await.ok()?;
+    // 4. Remote HTTP/HTTPS artwork URL (pooled keep-alive client, zero CORS restrictions)
+    let resp = HTTP_CLIENT.get(url).send().await.ok()?;
     if !resp.status().is_success() {
         return None;
     }

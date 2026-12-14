@@ -476,6 +476,14 @@ fn App() -> Element {
     let backdrop_url = focused_game
         .as_ref()
         .and_then(|g| g.hero_url.clone().or_else(|| g.cover_url.clone()));
+    let prefetch_urls: Vec<String> = {
+        let start = focused_idx.saturating_sub(2);
+        let end = (focused_idx + 4).min(total_visible);
+        visible_games[start..end]
+            .iter()
+            .filter_map(|g| g.hero_url.clone().or_else(|| g.cover_url.clone()))
+            .collect()
+    };
 
     // Automatic background Metadata + Artwork + HLTB enrichment on focus
     {
@@ -550,7 +558,7 @@ fn App() -> Element {
             },
 
             // Two-Layer Predominant Hero Color Ambient Crossfade Backdrop
-            AmbientBackdrop { art_url: backdrop_url }
+            AmbientBackdrop { art_url: backdrop_url, prefetch_urls }
 
             if show_header {
                 TopNav { total_visible }
