@@ -74,7 +74,12 @@ impl HardwareManager {
             || specs.manufacturer.to_uppercase().contains("ASUS");
         let acpi_supported = if is_asus { asus::has_acpi() } else { false };
         let supports_tdp = acpi_supported || (specs.is_amd_cpu && asus::find_ryzenadj_exe().is_some());
-        let initial_brightness = display::get_brightness();
+        // Probe brightness on a worker thread so WMI's COINIT_MULTITHREADED never
+        // poisons the main UI thread (which tao/WebView2 requires to be STA / OleInitialize).
+        let initial_brightness = std::thread::spawn(display::get_brightness)
+            .join()
+            .ok()
+            .flatten();
         let supports_brightness = specs.device_kind == "handheld"
             || specs.device_kind == "laptop"
             || initial_brightness.is_some();
