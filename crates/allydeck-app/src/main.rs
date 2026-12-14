@@ -639,6 +639,7 @@ fn App() -> Element {
                         span { class: "hint-item", ControllerGlyph { button: "R3" } "Sort" }
                         span { class: "hint-item", ControllerGlyph { button: "Start" } "Quick Access" }
                         span { class: "hint-item", ControllerGlyph { button: "View" } "Settings" }
+                        span { class: "hint-item", ControllerGlyph { button: "F11" } "Fullscreen" }
                     }
                 }
             }
