@@ -1,3 +1,4 @@
+pub mod artwork_color;
 pub mod directory;
 pub mod gamepad;
 pub mod hardware;

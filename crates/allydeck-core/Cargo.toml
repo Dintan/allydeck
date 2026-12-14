@@ -1,6 +1,6 @@
 [package]
 name = "allydeck-core"
-version = "3.3.1"
+version = "3.3.2"
 edition = "2021"
 description = "Native Rust backend core for AllyDeck (hardware, ACPI/TDP, HID, FSE, DPAPI, game scanners, metadata & API server)"
 
@@ -8,6 +8,7 @@ description = "Native Rust backend core for AllyDeck (hardware, ACPI/TDP, HID, F
 axum = { version = "0.8", features = ["json"] }
 base64 = "0.22"
 dirs = "6"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 once_cell = "1.20"
 parking_lot = "0.12"
 regex = "1.11"

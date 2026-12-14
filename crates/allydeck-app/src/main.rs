@@ -14,6 +14,7 @@ use allydeck_core::hardware::process::{
 };
 use allydeck_core::hardware::HardwareManager;
 use allydeck_core::storage::custom_artwork_dir;
+use components::ambient_backdrop::AmbientBackdrop;
 use components::bottom_hud::BottomHud;
 use components::detail_modal::DetailModal;
 use components::folder_picker::FolderPickerModal;
@@ -285,10 +286,6 @@ fn App() -> Element {
         .unwrap_or_else(HardwareManager::new);
     let mut state = use_context_provider(|| DeckState::init(hw, find_our_main_hwnd()));
 
-    // Two-layer ambient key-art crossfade state
-    let mut bg_a = use_signal(|| Option::<String>::None);
-    let mut bg_b = use_signal(|| Option::<String>::None);
-    let mut bg_active_a = use_signal(|| true);
     let mut session_tick = use_signal(|| 0u64);
 
     // 1. Startup: exact HWND, DWM dark borderless fix, focus for Xbox Mode, and initial scan
@@ -491,37 +488,11 @@ fn App() -> Element {
         }));
     }
 
-    // Two-Layer Ambient Backdrop Crossfade updater
-    {
-        let next_bg = backdrop_url.clone();
-        use_effect(use_reactive((&next_bg,), move |(url,)| {
-            let active_is_a = *bg_active_a.read();
-            let current_url = if active_is_a {
-                bg_a.read().clone()
-            } else {
-                bg_b.read().clone()
-            };
-            if url != current_url {
-                if active_is_a {
-                    bg_b.set(url);
-                    bg_active_a.set(false);
-                } else {
-                    bg_a.set(url);
-                    bg_active_a.set(true);
-                }
-            }
-        }));
-    }
-
     let active_overlay = *state.overlay.read();
     let toast = state.toast.read().clone();
     let show_header = state.settings.read().layout.show_header;
     let show_footer = state.settings.read().layout.show_footer;
     let tick = *session_tick.read();
-
-    let layer_a = bg_a.read().clone();
-    let layer_b = bg_b.read().clone();
-    let is_a_active = *bg_active_a.read();
 
     rsx! {
         div {
@@ -578,38 +549,8 @@ fn App() -> Element {
                 }
             },
 
-            // Two-Layer Ambient Key-Art Crossfade Backdrop
-            div { class: "backdrop-layer",
-                if let Some(ref bg) = layer_a {
-                    img {
-                        class: "backdrop-bloom",
-                        src: "{bg}",
-                        style: if is_a_active { "opacity:0.24;" } else { "opacity:0;" },
-                        alt: ""
-                    }
-                    img {
-                        class: "backdrop-img",
-                        src: "{bg}",
-                        style: if is_a_active { "opacity:1;" } else { "opacity:0;" },
-                        alt: ""
-                    }
-                }
-                if let Some(ref bg) = layer_b {
-                    img {
-                        class: "backdrop-bloom",
-                        src: "{bg}",
-                        style: if !is_a_active { "opacity:0.24;" } else { "opacity:0;" },
-                        alt: ""
-                    }
-                    img {
-                        class: "backdrop-img",
-                        src: "{bg}",
-                        style: if !is_a_active { "opacity:1;" } else { "opacity:0;" },
-                        alt: ""
-                    }
-                }
-                div { class: "backdrop-scrim" }
-            }
+            // Two-Layer Predominant Hero Color Ambient Crossfade Backdrop
+            AmbientBackdrop { art_url: backdrop_url }
 
             if show_header {
                 TopNav { total_visible }

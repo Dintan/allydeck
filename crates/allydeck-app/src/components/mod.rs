@@ -1,3 +1,4 @@
+pub mod ambient_backdrop;
 pub mod bottom_hud;
 pub mod detail_modal;
 pub mod folder_picker;
