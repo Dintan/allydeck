@@ -4,13 +4,14 @@ use parking_lot::Mutex;
 pub mod imp {
     use super::Mutex;
     use once_cell::sync::Lazy;
-    use windows::core::GUID;
-    use windows::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+    use windows::core::{s, w, GUID};
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, FILETIME, HANDLE, HLOCAL};
     use windows::Win32::Security::{
         GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
     };
+    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
     use windows::Win32::System::Power::{
-        GetSystemPowerStatus, PowerSetActiveScheme, PowerWriteACValueIndex,
+        GetSystemPowerStatus, PowerGetActiveScheme, PowerSetActiveScheme, PowerWriteACValueIndex,
         PowerWriteDCValueIndex, SetSuspendState, SYSTEM_POWER_STATUS,
     };
     use windows::Win32::System::Threading::{
@@ -18,7 +19,9 @@ pub mod imp {
     };
 
     const SCHEME_BALANCED: GUID = GUID::from_u128(0x381b4222_f694_41f0_9685_ff5bb260df2e);
-    const SCHEME_PERFORMANCE: GUID = GUID::from_u128(0x8c5e7fda_e8bf_4a96_9a85_a6e23a8c635c);
+    const OVERLAY_BETTER_BATTERY: GUID = GUID::from_u128(0x961cc777_2547_4f9d_8174_7d86181b8a7a);
+    const OVERLAY_BALANCED: GUID = GUID::from_u128(0x00000000_0000_0000_0000_000000000000);
+    const OVERLAY_BEST_PERFORMANCE: GUID = GUID::from_u128(0xded574b5_45a0_4f42_8737_46345c09c238);
     const SUB_PROCESSOR: GUID = GUID::from_u128(0x54533251_82be_4824_96c1_47b60b740d00);
     const GUID_PROCTHROTTLEMAX: GUID = GUID::from_u128(0xbc5038f7_23e0_4960_96da_33abaf5935ec);
     const GUID_PROCTHROTTLEMIN: GUID = GUID::from_u128(0x893dee8e_2bef_41e0_89c6_b55d0929964c);
@@ -106,12 +109,40 @@ pub mod imp {
         }
     }
 
+    fn set_power_overlay_scheme(overlay: &GUID) {
+        unsafe {
+            type SetOverlayFn = unsafe extern "system" fn(*const GUID) -> u32;
+            if let Ok(module) = LoadLibraryW(w!("powrprof.dll")) {
+                if let Some(proc_addr) = GetProcAddress(module, s!("PowerSetActiveOverlayScheme")) {
+                    let func: SetOverlayFn = std::mem::transmute(proc_addr);
+                    let _ = func(overlay as *const GUID);
+                }
+            }
+        }
+    }
+
     pub fn apply_power_profile(watts: u32) {
-        let scheme = if watts >= 18 {
-            SCHEME_PERFORMANCE
-        } else {
-            SCHEME_BALANCED
+        // Query the active scheme (Modern Standby handhelds like ROG Ally only have Balanced)
+        let scheme = unsafe {
+            let mut active_ptr: *mut GUID = std::ptr::null_mut();
+            if PowerGetActiveScheme(None, &mut active_ptr).is_ok() && !active_ptr.is_null() {
+                let g = *active_ptr;
+                let _ = LocalFree(HLOCAL(active_ptr as *mut _));
+                g
+            } else {
+                SCHEME_BALANCED
+            }
         };
+
+        let overlay = if watts <= 12 {
+            OVERLAY_BETTER_BATTERY
+        } else if watts >= 22 {
+            OVERLAY_BEST_PERFORMANCE
+        } else {
+            OVERLAY_BALANCED
+        };
+        set_power_overlay_scheme(&overlay);
+
         let min_throttle = if watts >= 28 {
             100u32
         } else if watts >= 18 {

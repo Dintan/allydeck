@@ -1,8 +1,22 @@
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::time::Duration;
 
 const CONTROL_CODE: u32 = 0x0022240C;
 const DEVS: u32 = 0x53564544;
 const DSTS: u32 = 0x53545344;
+
+// ASUS ATKACPI Device IDs (ROG Ally / Ally X / ROG AMD APU)
+const DEVID_THROTTLE_THERMAL_POLICY: u32 = 0x00120075; // 0 = Balanced, 1 = Turbo, 2 = Silent
+const DEVID_PPT_APU_SPL: u32 = 0x001200A3;             // Sustained Power Limit (PL1 / SPL)
+const DEVID_PPT_APU_SPPT: u32 = 0x001200A0;            // Slow Boost Power Limit (PL2 / sPPT)
+const DEVID_PPT_APU_FPPT: u32 = 0x001200C1;            // Fast Boost Power Limit (fPPT)
+const DEVID_TEMP_CPU: u32 = 0x00120094;
+
+static ACPI_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
+static LAST_APPLIED_MODE: AtomicI32 = AtomicI32::new(-1);
 
 #[cfg(windows)]
 pub fn call_method_native(method_id: u32, args: &[u8]) -> Option<i32> {
@@ -47,7 +61,7 @@ pub fn call_method_native(method_id: u32, args: &[u8]) -> Option<i32> {
         )
         .is_ok();
         let _ = CloseHandle(handle);
-        if ok {
+        if ok && bytes_returned >= 4 {
             return Some(i32::from_le_bytes([
                 out_buf[0], out_buf[1], out_buf[2], out_buf[3],
             ]));
@@ -62,7 +76,7 @@ pub fn call_method_native(_method_id: u32, _args: &[u8]) -> Option<i32> {
 }
 
 pub fn get_cpu_temp() -> Option<i32> {
-    let args = 0x00120094u32.to_le_bytes(); // Temp_CPU
+    let args = DEVID_TEMP_CPU.to_le_bytes();
     let res = call_method_native(DSTS, &args)?;
     if res > 65536 {
         let temp = (res - 65536) & 0xFF;
@@ -77,17 +91,12 @@ pub fn set_device(device_id: u32, status: u32) -> bool {
     let mut args = [0u8; 8];
     args[0..4].copy_from_slice(&device_id.to_le_bytes());
     args[4..8].copy_from_slice(&status.to_le_bytes());
-    if let Some(res) = call_method_native(DEVS, &args) {
-        if res == 1 || res == 0 {
-            return true;
-        }
-    }
-    false
+    matches!(call_method_native(DEVS, &args), Some(1))
 }
 
 pub fn has_acpi() -> bool {
-    let args = 0x00120075u32.to_le_bytes();
-    call_method_native(DSTS, &args).is_some()
+    call_method_native(DSTS, &DEVID_THROTTLE_THERMAL_POLICY.to_le_bytes()).is_some()
+        || call_method_native(DSTS, &DEVID_PPT_APU_SPL.to_le_bytes()).is_some()
 }
 
 pub fn find_ryzenadj_exe() -> Option<PathBuf> {
@@ -105,29 +114,65 @@ pub fn find_ryzenadj_exe() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.exists())
 }
 
-/// Strictly updates APU power limits (SPL, sPPT, fPPT) without touching
-/// 0x00120075 (Operating Mode) or 0x00110022/0x00110023 (Fan PWM Range)
-/// so Armoury Crate fan curves remain 100% intact.
-pub fn apply_asus_tdp_limits(watts: u32) {
-    let spl = watts;
-    let sppt = watts + 2;
-    let fppt = watts + 3;
+/// Applies ASUS ROG Ally / AMD APU TDP limits via `\\.\ATKACPI`.
+///
+/// On ROG Ally BIOS, `0x00120075` (Throttle Thermal Policy) sets the firmware
+/// power ceiling & fan floor (2 = Silent, 0 = Balanced, 1 = Turbo). If we never
+/// move `0x00120075` into the right band, BIOS clamps or ignores higher SPL/sPPT/fPPT
+/// writes. When `sync_operating_mode` is true and the thermal band changes, we switch
+/// `0x00120075` first, wait 350 ms for the EC to settle, then write SPL/sPPT/fPPT
+/// with 25 ms spacing so the EC never drops packets.
+pub fn apply_asus_tdp_limits(watts: u32, profile: &str, sync_operating_mode: bool) -> bool {
+    let _guard = ACPI_LOCK.lock();
 
-    let _ = set_device(0x001200A3, spl);  // Primary APU Sustained Power Limit (SPL)
-    let _ = set_device(0x001200A0, sppt); // APU Slow Boost (sPPT)
-    let _ = set_device(0x001200C1, fppt); // APU Fast Boost (fPPT)
-    let _ = set_device(0x001200B0, spl);  // CPU PPT Limit
-    let _ = set_device(0x001200B1, fppt); // Total System Package PPT Limit
+    let target_mode: u32 = match profile {
+        "silent" => 2,
+        "performance" => 0,
+        "turbo" | "ultra" => 1,
+        _ => {
+            if watts <= 12 {
+                2 // Silent
+            } else if watts >= 22 {
+                1 // Turbo (unlocks 25W-35W ceiling + fan curve)
+            } else {
+                0 // Balanced
+            }
+        }
+    };
+
+    let mut mode_ok = false;
+    if sync_operating_mode && LAST_APPLIED_MODE.load(Ordering::Relaxed) != target_mode as i32 {
+        mode_ok = set_device(DEVID_THROTTLE_THERMAL_POLICY, target_mode);
+        if mode_ok {
+            LAST_APPLIED_MODE.store(target_mode as i32, Ordering::Relaxed);
+            // Allow the ASUS EC to finish applying its baseline mode table before overriding PPT
+            std::thread::sleep(Duration::from_millis(350));
+        }
+    }
+
+    let spl = watts.clamp(7, 35);
+    let sppt = (spl + 2).min(43);
+    let fppt = (spl + 5).min(53);
+
+    let spl_ok = set_device(DEVID_PPT_APU_SPL, spl);
+    std::thread::sleep(Duration::from_millis(25));
+    let sppt_ok = set_device(DEVID_PPT_APU_SPPT, sppt);
+    std::thread::sleep(Duration::from_millis(25));
+    let fppt_ok = set_device(DEVID_PPT_APU_FPPT, fppt);
+
+    spl_ok || sppt_ok || fppt_ok || mode_ok
 }
 
-pub fn apply_ryzenadj_if_present(watts: u32) {
+pub fn apply_ryzenadj_if_present(watts: u32) -> bool {
     if let Some(path) = find_ryzenadj_exe() {
-        let mw = watts * 1000;
+        let spl_mw = watts.clamp(7, 35) * 1000;
+        let sppt_mw = (watts.clamp(7, 35) + 2).min(43) * 1000;
+        let fppt_mw = (watts.clamp(7, 35) + 5).min(53) * 1000;
         let mut cmd = std::process::Command::new(path);
         cmd.args([
-            format!("--stapm-limit={mw}"),
-            format!("--fast-limit={mw}"),
-            format!("--slow-limit={mw}"),
+            format!("--stapm-limit={spl_mw}"),
+            format!("--slow-limit={sppt_mw}"),
+            format!("--fast-limit={fppt_mw}"),
             "--stapm-time=3600".to_string(),
             "--slow-time=128".to_string(),
             "--tctl-temp=95".to_string(),
@@ -138,6 +183,7 @@ pub fn apply_ryzenadj_if_present(watts: u32) {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
         }
-        let _ = cmd.output();
+        return cmd.output().map(|o| o.status.success()).unwrap_or(false);
     }
+    false
 }

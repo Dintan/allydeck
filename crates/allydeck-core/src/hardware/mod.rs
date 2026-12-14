@@ -12,6 +12,7 @@ pub mod ubisoft;
 use crate::{allydeck_user_dir, AllyButtonEvent, HardwareTelemetry};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -61,6 +62,9 @@ pub struct HardwareManager {
     supports_brightness: bool,
     acpi_supported: bool,
     runtime: Mutex<HardwareRuntime>,
+    brightness_seq: Arc<AtomicU64>,
+    brightness_lock: Arc<Mutex<()>>,
+    tdp_seq: AtomicU64,
 }
 
 impl HardwareManager {
@@ -70,7 +74,10 @@ impl HardwareManager {
             || specs.manufacturer.to_uppercase().contains("ASUS");
         let acpi_supported = if is_asus { asus::has_acpi() } else { false };
         let supports_tdp = acpi_supported || (specs.is_amd_cpu && asus::find_ryzenadj_exe().is_some());
-        let supports_brightness = specs.device_kind == "handheld" || specs.device_kind == "laptop";
+        let initial_brightness = display::get_brightness();
+        let supports_brightness = specs.device_kind == "handheld"
+            || specs.device_kind == "laptop"
+            || initial_brightness.is_some();
         let refresh_rate = display::get_current_refresh_rate();
 
         if fse::is_active() {
@@ -83,14 +90,17 @@ impl HardwareManager {
             supports_brightness,
             acpi_supported,
             runtime: Mutex::new(HardwareRuntime {
-                cached_brightness: 80,
-                last_brightness_poll: None,
+                cached_brightness: initial_brightness.unwrap_or(80),
+                last_brightness_poll: Some(Instant::now()),
                 refresh_rate,
                 target_tdp_watts: 15,
                 target_tdp_prof: "performance".to_string(),
                 has_user_set_tdp: false,
                 last_ally_button: None,
             }),
+            brightness_seq: Arc::new(AtomicU64::new(0)),
+            brightness_lock: Arc::new(Mutex::new(())),
+            tdp_seq: AtomicU64::new(0),
         })
     }
 
@@ -134,8 +144,20 @@ impl HardwareManager {
 
     pub fn set_brightness(&self, brightness: u32) {
         let clamped = brightness.clamp(5, 100);
-        self.runtime.lock().cached_brightness = clamped;
+        {
+            let mut rt = self.runtime.lock();
+            rt.cached_brightness = clamped;
+            rt.last_brightness_poll = Some(Instant::now());
+        }
+        let seq = self.brightness_seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let seq_ref = Arc::clone(&self.brightness_seq);
+        let lock_ref = Arc::clone(&self.brightness_lock);
         std::thread::spawn(move || {
+            let _guard = lock_ref.lock();
+            // Skip stale intermediate slider drags if a newer brightness value already arrived
+            if seq_ref.load(Ordering::SeqCst) != seq {
+                return;
+            }
             let _ = display::set_brightness(clamped);
         });
     }
@@ -146,7 +168,7 @@ impl HardwareManager {
         self.runtime.lock().refresh_rate = live;
     }
 
-    pub fn set_tdp(&self, profile: &str, watts: u32) {
+    fn apply_tdp_internal(&self, profile: &str, watts: u32, sync_operating_mode: bool) {
         if !self.supports_tdp {
             return;
         }
@@ -157,25 +179,42 @@ impl HardwareManager {
             match prof_lower.as_str() {
                 "silent" => 10,
                 "turbo" => 25,
+                "ultra" => 35,
                 _ => 15,
             }
         }
         .clamp(7, 35);
 
+        let my_seq = self.tdp_seq.fetch_add(1, Ordering::SeqCst) + 1;
+
+        {
+            let mut rt = self.runtime.lock();
+            rt.target_tdp_watts = w;
+            rt.target_tdp_prof = prof_lower.clone();
+            rt.has_user_set_tdp = true;
+        }
+
+        // If another slider tick arrived before we hit the hardware, skip this stale write
+        if self.tdp_seq.load(Ordering::SeqCst) != my_seq {
+            return;
+        }
+
         let is_asus = self.specs.device_name == "ROG Ally"
             || self.specs.manufacturer.to_uppercase().contains("ASUS");
         if is_asus {
-            asus::apply_asus_tdp_limits(w);
+            let _ = asus::apply_asus_tdp_limits(w, &prof_lower, sync_operating_mode);
+        }
+        if self.tdp_seq.load(Ordering::SeqCst) != my_seq {
+            return;
         }
         power::apply_power_profile(w);
         if self.specs.is_amd_cpu {
-            asus::apply_ryzenadj_if_present(w);
+            let _ = asus::apply_ryzenadj_if_present(w);
         }
+    }
 
-        let mut rt = self.runtime.lock();
-        rt.target_tdp_watts = w;
-        rt.target_tdp_prof = prof_lower;
-        rt.has_user_set_tdp = true;
+    pub fn set_tdp(&self, profile: &str, watts: u32) {
+        self.apply_tdp_internal(profile, watts, true);
     }
 
     pub fn reapply_tdp(&self) {
@@ -188,7 +227,8 @@ impl HardwareManager {
             )
         };
         if should {
-            self.set_tdp(&prof, w);
+            // Re-assert SPL/sPPT/fPPT quietly without toggling 0x00120075 (which would reset PPT)
+            self.apply_tdp_internal(&prof, w, false);
         }
     }
 

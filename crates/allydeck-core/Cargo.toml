@@ -1,6 +1,6 @@
 [package]
 name = "allydeck-core"
-version = "3.3.0"
+version = "3.3.1"
 edition = "2021"
 description = "Native Rust backend core for AllyDeck (hardware, ACPI/TDP, HID, FSE, DPAPI, game scanners, metadata & API server)"
 
@@ -42,6 +42,7 @@ windows = { version = "0.58", features = [
   "Win32_Security_Cryptography",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "Win32_Devices_Display",
   "Win32_Graphics_Gdi",
   "Win32_UI_Input",
   "Win32_UI_Input_KeyboardAndMouse",
