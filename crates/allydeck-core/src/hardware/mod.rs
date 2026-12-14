@@ -2,6 +2,7 @@ pub mod asus;
 pub mod audio;
 pub mod dialogs;
 pub mod display;
+pub mod drive_watcher;
 pub mod fse;
 pub mod hid;
 pub mod power;

@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-pub const APP_VERSION: &str = "3.2.20";
+pub const APP_VERSION: &str = "3.3.0";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ActiveSession {
@@ -65,6 +65,8 @@ pub struct DeckState {
     pub toast_seq: Signal<u64>,
     pub tdp_profile: Signal<String>,
     pub tdp_watts: Signal<u32>,
+    pub prev_tdp_before_game: Signal<Option<(String, u32)>>,
+    pub prev_hz_before_game: Signal<Option<u32>>,
     pub main_hwnd: Signal<Option<isize>>,
     pub is_fullscreen: Signal<bool>,
     // Full 2D Controller navigation cursors across every drawer & modal
@@ -112,6 +114,8 @@ impl DeckState {
             toast_seq: Signal::new(0),
             tdp_profile: Signal::new("performance".to_string()),
             tdp_watts: Signal::new(15),
+            prev_tdp_before_game: Signal::new(None),
+            prev_hz_before_game: Signal::new(None),
             main_hwnd: Signal::new(main_hwnd),
             is_fullscreen: Signal::new(initial_fs),
             qam_row: Signal::new(0),
@@ -314,6 +318,24 @@ impl DeckState {
                 }
                 save_games(&games);
             }
+        }
+        // Restore global TDP & Refresh Rate if a per-game performance profile was applied
+        let prev_tdp = self.prev_tdp_before_game.write().take();
+        if let Some((prof, watts)) = prev_tdp {
+            self.tdp_profile.set(prof.clone());
+            self.tdp_watts.set(watts);
+            let hw = self.hw();
+            spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || hw.set_tdp(&prof, watts)).await;
+            });
+        }
+        let prev_hz = self.prev_hz_before_game.write().take();
+        if let Some(hz) = prev_hz {
+            self.telemetry.write().refresh_rate = hz;
+            let hw = self.hw();
+            spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || hw.set_refresh_rate(hz)).await;
+            });
         }
     }
 

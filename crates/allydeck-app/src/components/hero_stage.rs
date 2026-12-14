@@ -5,6 +5,7 @@ use crate::state::{ActiveOverlay, DeckState, LaunchingState};
 use allydeck_core::hardware::process::{focus_game_window, kill_game};
 use allydeck_core::hardware::ubisoft::arm_ubisoft_auto_login;
 use allydeck_core::launcher::launch_real_process;
+use allydeck_core::profiles::get_game_profile;
 use allydeck_core::storage::extract_drive_letter;
 use allydeck_core::Game;
 use dioxus::prelude::*;
@@ -43,6 +44,31 @@ pub fn launch_game_action(mut state: DeckState, game: Game) {
     }));
     let suspend = state.settings.read().fse.suspend_launcher_on_game;
     let desktop = dioxus::desktop::window();
+
+    // Apply per-game TDP / Refresh Rate profile if configured (restored automatically on game exit)
+    let profile = get_game_profile(&game.id);
+    if let Some(w) = profile.tdp_watts {
+        if state.telemetry.read().supports_tdp {
+            let prev_p = state.tdp_profile.read().clone();
+            let prev_w = *state.tdp_watts.read();
+            state.prev_tdp_before_game.set(Some((prev_p, prev_w)));
+            state.tdp_profile.set("custom".to_string());
+            state.tdp_watts.set(w);
+            let hw = state.hw();
+            spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || hw.set_tdp("custom", w)).await;
+            });
+        }
+    }
+    if let Some(hz) = profile.refresh_rate {
+        let prev_hz = state.telemetry.read().refresh_rate;
+        state.prev_hz_before_game.set(Some(prev_hz));
+        state.telemetry.write().refresh_rate = hz;
+        let hw = state.hw();
+        spawn(async move {
+            let _ = tokio::task::spawn_blocking(move || hw.set_refresh_rate(hz)).await;
+        });
+    }
 
     spawn(async move {
         arm_ubisoft_auto_login();

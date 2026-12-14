@@ -3,6 +3,7 @@ pub mod gamepad;
 pub mod hardware;
 pub mod launcher;
 pub mod metadata;
+pub mod profiles;
 pub mod scanners;
 pub mod server;
 pub mod storage;

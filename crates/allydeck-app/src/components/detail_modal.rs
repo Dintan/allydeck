@@ -6,6 +6,7 @@ use allydeck_core::metadata::{
     fetch_hltb_metadata, search_hltb_candidates, search_store_artwork, HltbResult,
     MetadataSearchOptions, StoreArtworkResult,
 };
+use allydeck_core::profiles::{get_game_profile, set_game_profile};
 use allydeck_core::storage::import_custom_artwork_file;
 use allydeck_core::HltbData;
 use dioxus::prelude::*;
@@ -64,6 +65,7 @@ pub fn DetailModal() -> Element {
     let mut edit_summary = use_signal(|| game.summary.clone().unwrap_or_default());
     let mut edit_exe = use_signal(|| game.executable_path.clone().unwrap_or_default());
     let mut edit_uri = use_signal(|| game.launch_uri.clone());
+    let mut perf_profile = use_signal(|| get_game_profile(&game.id));
 
     // Shared gamepad-accessible confirm dialog & action sequence
     let mut last_detail_seq = use_signal(|| state.detail_action.read().0);
@@ -846,6 +848,83 @@ pub fn DetailModal() -> Element {
 
                 // ── TAB 4: LAUNCH & FILES ─────────────────────────────────────
                 if cur_tab == "launch" {
+                    // Per-Game Performance Profile (auto-applied on launch, restored on exit)
+                    {
+                        let prof = perf_profile.read().clone();
+                        let gid_prof = game.id.clone();
+                        let gid_hz = game.id.clone();
+                        let supports_tdp = state.telemetry.read().supports_tdp;
+                        rsx! {
+                            div { class: "console-section",
+                                div { class: "row-between",
+                                    span { style: "font-size:13px;font-weight:600;", "Per-game performance profile" }
+                                    span { style: "font-size:11.5px;color:var(--mute);", "Auto-applied on launch & restored on exit" }
+                                }
+                                if supports_tdp {
+                                    div { style: "display:flex;flex-direction:column;gap:5px;",
+                                        span { style: "font-size:11.5px;color:var(--mute);", "APU TDP limit" }
+                                        div { class: "seg-rail", style: "grid-template-columns:repeat(6,1fr);",
+                                            for (val, lbl) in [
+                                                (None, "Global"),
+                                                (Some(10), "10W"),
+                                                (Some(15), "15W"),
+                                                (Some(20), "20W"),
+                                                (Some(25), "25W"),
+                                                (Some(30), "30W"),
+                                            ] {
+                                                {
+                                                    let active = prof.tdp_watts == val;
+                                                    let gid = gid_prof.clone();
+                                                    rsx! {
+                                                        button {
+                                                            key: "{lbl}",
+                                                            class: if active { "seg-btn active-crimson" } else { "seg-btn" },
+                                                            onclick: move |_| {
+                                                                let mut next = perf_profile.read().clone();
+                                                                next.tdp_watts = val;
+                                                                set_game_profile(&gid, next.clone());
+                                                                perf_profile.set(next);
+                                                                state.sfx("select");
+                                                                state.notify(format!("Game TDP profile: {lbl}"));
+                                                            },
+                                                            "{lbl}"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                div { style: "display:flex;flex-direction:column;gap:5px;",
+                                    span { style: "font-size:11.5px;color:var(--mute);", "Display refresh rate" }
+                                    div { class: "seg-rail cols-3",
+                                        for (val, lbl) in [(None, "Global"), (Some(60), "60 Hz"), (Some(120), "120 Hz")] {
+                                            {
+                                                let active = prof.refresh_rate == val;
+                                                let gid = gid_hz.clone();
+                                                rsx! {
+                                                    button {
+                                                        key: "{lbl}",
+                                                        class: if active { "seg-btn active-crimson" } else { "seg-btn" },
+                                                        onclick: move |_| {
+                                                            let mut next = perf_profile.read().clone();
+                                                            next.refresh_rate = val;
+                                                            set_game_profile(&gid, next.clone());
+                                                            perf_profile.set(next);
+                                                            state.sfx("select");
+                                                            state.notify(format!("Game refresh profile: {lbl}"));
+                                                        },
+                                                        "{lbl}"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     div { class: "console-section",
                         span { style: "font-size:12px;color:var(--mute);", "Executable path" }
                         div { style: "display:flex;gap:8px;",
